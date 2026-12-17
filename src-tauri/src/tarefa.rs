@@ -7,6 +7,7 @@ use crate::presets;
 use crate::project;
 use crate::router::{self, Gastos, Plano};
 use crate::store;
+use crate::teste;
 use crate::types::*;
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -32,6 +33,9 @@ pub struct PedidoTarefa {
     /// Quando o orquestrador atende: executar as etapas do plano chamando cada agente.
     #[serde(default = "sim")]
     pub executar_etapas: bool,
+    /// Rodar o comando de teste do projeto depois que arquivos forem gravados.
+    #[serde(default = "sim")]
+    pub testar: bool,
     /// Preenchidos pelo Hub quando a tarefa é uma etapa de plano.
     #[serde(skip)]
     pub etapa_de: Option<(String, usize, String)>,
@@ -40,6 +44,9 @@ pub struct PedidoTarefa {
 fn sim() -> bool {
     true
 }
+
+/// Quantas vezes o Hub devolve um teste que falhou para o agente corrigir.
+const MAX_CORRECOES: usize = 3;
 
 /// Teto de etapas por plano: cada uma é uma chamada inteira a uma IA.
 const MAX_ETAPAS: usize = 8;
@@ -182,6 +189,12 @@ pub fn montar(projeto: &ProjetoRef, ajustes: &Ajustes, pedido: &PedidoTarefa) ->
         if !agente.pasta_saida.trim().is_empty() {
             sistema.push_str(&format!("\n- Seus arquivos ficam em '{}/'.", agente.pasta_saida.trim()));
         }
+        if let Some(cmd) = projeto.comando_teste.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
+            sistema.push_str(&format!(
+                "\n- Depois das mudanças, o Hub roda o comando de teste do projeto na pasta dele: `{cmd}`. \
+                 Se falhar, a saída volta para você corrigir. Entregue código que passe nele e só use arquivos e dependências que existem."
+            ));
+        }
     } else {
         sistema.push_str("\n\nResponda em texto (não crie arquivos). Termine com a seção '## Resumo' (até 5 linhas).");
     }
@@ -243,10 +256,15 @@ pub async fn executar(
     pedido: PedidoTarefa,
 ) -> Result<ResultadoTarefa, String> {
     let mut r = executar_uma(&app, &config, &catalogo, &pedido).await?;
+    let projeto = config.projetos.iter().find(|p| p.id == pedido.projeto_id).cloned().ok_or("Projeto não encontrado.")?;
     if r.entrega.agente_id != "orquestrador" || !pedido.executar_etapas {
+        if pedido.testar && !r.entrega.arquivos.is_empty() && r.entrega.status != "falhou" {
+            let quem = vec![(r.entrega.agente_id.clone(), r.entrega.arquivos.clone())];
+            let alvo = r.entrega.id.clone();
+            testar_e_corrigir(&app, &config, &catalogo, &projeto, &pedido, &mut r, quem, alvo, 0).await;
+        }
         return Ok(r);
     }
-    let projeto = config.projetos.iter().find(|p| p.id == pedido.projeto_id).cloned().ok_or("Projeto não encontrado.")?;
     let agentes = project::carregar_agentes(&projeto)?;
     let ids: Vec<&str> = agentes.iter().filter(|a| a.ativo && a.id != "orquestrador").map(|a| a.id.as_str()).collect();
     let (mut etapas, texto) = extrair_etapas(&r.resposta, &ids);
@@ -327,6 +345,8 @@ pub async fn executar(
             modelo_forcado: None,
             esforco: pedido.esforco.clone(),
             executar_etapas: false,
+            // O plano é testado inteiro no fim: no meio dele o código ainda está pela metade.
+            testar: false,
             etapa_de: Some((r.entrega.id.clone(), i + 1, etapa.pedido.clone())),
         };
         match executar_uma(&app, &config, &catalogo, &sub).await {
@@ -359,8 +379,144 @@ pub async fn executar(
     }
     let ok = feitas.iter().filter(|f| f.status == "ok" || f.status == "parcial").count();
     progresso(&app, &projeto.id, &format!("Plano concluído: {ok} de {total} etapas entregues."));
+    // Quem pode corrigir: as etapas que gravaram arquivos (a documentação fica de fora).
+    let quem: Vec<(String, Vec<String>)> = feitas
+        .iter()
+        .filter(|f| !f.arquivos.is_empty() && f.agente_id != "documentador")
+        .map(|f| (f.agente_id.clone(), f.arquivos.clone()))
+        .collect();
+    let alvo = feitas.iter().rev().find(|f| !f.arquivos.is_empty()).and_then(|f| {
+        entregas::listar(&projeto).into_iter().find(|e| e.etapa_de.as_deref() == Some(r.entrega.id.as_str()) && e.indice_etapa == Some(f.indice)).map(|e| e.id)
+    });
     r.etapas = feitas;
+    if pedido.testar && interrompido.is_none() && !quem.is_empty() {
+        let alvo = alvo.unwrap_or_else(|| r.entrega.id.clone());
+        testar_e_corrigir(&app, &config, &catalogo, &projeto, &pedido, &mut r, quem, alvo, total).await;
+    }
     Ok(r)
+}
+
+/// Roda o comando de teste do projeto. Se falhar, devolve a saída a quem escreveu
+/// o código para corrigir, e testa de novo (até MAX_CORRECOES vezes).
+/// `quem`: agentes candidatos e os arquivos de cada um; `alvo`: entrega que recebe o 1º resultado.
+#[allow(clippy::too_many_arguments)]
+async fn testar_e_corrigir(
+    app: &Option<AppHandle>,
+    config: &ConfigApp,
+    catalogo: &Catalogo,
+    projeto: &ProjetoRef,
+    pedido: &PedidoTarefa,
+    r: &mut ResultadoTarefa,
+    quem: Vec<(String, Vec<String>)>,
+    mut alvo: String,
+    indice_base: usize,
+) {
+    let Some(cmd) = projeto.comando_teste.as_deref().map(str::trim).filter(|c| !c.is_empty()) else {
+        r.avisos.push(
+            "Nenhum teste rodou: este projeto não tem comando de teste. Defina em Configurar › Sobre o projeto \
+             (ex.: python -m pytest, npm test, cargo test)."
+                .into(),
+        );
+        return;
+    };
+    let agentes = project::carregar_agentes(projeto).unwrap_or_default();
+    let nome_de = |id: &str| agentes.iter().find(|a| a.id == id).map_or(id.to_string(), |a| a.nome.clone());
+    let mut arquivos: Vec<String> = Vec::new();
+    for (_, a) in &quem {
+        for f in a {
+            if !arquivos.contains(f) {
+                arquivos.push(f.clone());
+            }
+        }
+    }
+    for tentativa in 0..=MAX_CORRECOES {
+        progresso(app, &projeto.id, &format!("Rodando o teste: {cmd}"));
+        let t = teste::rodar(&projeto.caminho, cmd).await;
+        let _ = entregas::anotar_teste(projeto, &alvo, &t);
+        let tempo = format!("{} s", (t.duracao_ms + 500) / 1000);
+        if t.passou {
+            progresso(app, &projeto.id, &format!("Teste passou ({tempo})."));
+            return;
+        }
+        let motivo = if t.estourou_tempo {
+            "passou do tempo".to_string()
+        } else {
+            t.codigo.map_or("sem código de saída".into(), |c| format!("código {c}"))
+        };
+        if tentativa == MAX_CORRECOES {
+            progresso(app, &projeto.id, &format!("O teste ainda falha depois de {MAX_CORRECOES} correções ({motivo})."));
+            r.avisos.push(format!("O teste `{cmd}` ainda falha depois de {MAX_CORRECOES} correções. Veja a saída e peça um ajuste."));
+            return;
+        }
+        if PARAR.load(Ordering::SeqCst) {
+            r.avisos.push(format!("O teste `{cmd}` falhou ({motivo}) e você parou antes da correção."));
+            return;
+        }
+        // Corrige quem escreveu os arquivos que aparecem no erro; senão, o último que escreveu código.
+        let saida_norm = t.saida.replace('\\', "/");
+        let corretor = quem
+            .iter()
+            .rev()
+            .find(|(_, arqs)| arqs.iter().any(|f| {
+                let nome = f.rsplit('/').next().unwrap_or(f);
+                saida_norm.contains(f.as_str()) || (nome.len() > 3 && saida_norm.contains(nome))
+            }))
+            .or(quem.last())
+            .map(|(id, _)| id.clone())
+            .unwrap_or_else(|| r.entrega.agente_id.clone());
+        progresso(
+            app,
+            &projeto.id,
+            &format!("Teste falhou ({motivo}). {} vai corrigir (tentativa {} de {MAX_CORRECOES}).", nome_de(&corretor), tentativa + 1),
+        );
+        let arquivos_projeto = project::listar_arquivos(projeto, 3000);
+        let mut anexos = arquivos.clone();
+        for c in citados(&t.saida, &arquivos_projeto) {
+            if !anexos.contains(&c) {
+                anexos.push(c);
+            }
+        }
+        let texto = format!(
+            "# Pedido original\n{}\n\n# Correção pedida pelo Hub\n\
+             Depois das últimas mudanças, o Hub rodou o comando de teste do projeto e ele falhou ({motivo}).\n\
+             Comando: `{cmd}`\n\
+             Encontre a causa e corrija o código para o teste passar. Só altere um teste se ele estiver errado, e diga por quê. \
+             Se faltar algo que só a pessoa pode fazer (instalar um programa, uma dependência), diga isso claramente no resumo.\n\n\
+             ## Final da saída do teste\n```\n{}\n```\n",
+            pedido.tarefa.trim(),
+            t.saida
+        );
+        let sub = PedidoTarefa {
+            projeto_id: pedido.projeto_id.clone(),
+            agente_id: corretor,
+            tarefa: texto,
+            anexos,
+            incluir_arvore: true,
+            modelo_forcado: None,
+            esforco: pedido.esforco.clone(),
+            executar_etapas: false,
+            testar: false,
+            etapa_de: Some((r.entrega.id.clone(), indice_base + tentativa + 1, format!("Corrigir o teste que falhou ({motivo})"))),
+        };
+        match executar_uma(app, config, catalogo, &sub).await {
+            Ok(c) if !c.entrega.arquivos.is_empty() => {
+                alvo = c.entrega.id.clone();
+                for f in c.entrega.arquivos {
+                    if !arquivos.contains(&f) {
+                        arquivos.push(f);
+                    }
+                }
+            }
+            Ok(_) => {
+                r.avisos.push("O teste falhou e o agente não gravou nenhuma correção: veja a resposta dele no histórico.".into());
+                return;
+            }
+            Err(e) => {
+                r.avisos.push(format!("O teste falhou e a correção não rodou: {e}"));
+                return;
+            }
+        }
+    }
 }
 
 /// Arquivos do projeto citados no texto: pelo caminho, ou pelo nome quando só um arquivo tem esse nome.
@@ -502,6 +658,7 @@ async fn executar_uma(
         nivel: Some(m.nivel),
         etapa_de: pedido.etapa_de.as_ref().map(|(id, _, _)| id.clone()),
         indice_etapa: pedido.etapa_de.as_ref().map(|(_, i, _)| *i),
+        teste: None,
     };
 
     let Some((rota, resposta)) = sucesso else {

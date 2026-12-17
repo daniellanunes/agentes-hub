@@ -10,6 +10,7 @@ mod router;
 mod secrets;
 mod store;
 mod tarefa;
+mod teste;
 mod types;
 
 use serde::Serialize;
@@ -169,6 +170,7 @@ fn criar_projeto(
         modelo_projeto,
         criado_em: store::now_iso(),
         orcamento_mensal_usd: None,
+        comando_teste: None,
     };
     project::inicializar(&p, &contexto)?;
     c.projetos.push(p.clone());
@@ -180,6 +182,15 @@ fn criar_projeto(
 fn remover_projeto(estado: State<Estado>, id: String) -> Result<(), String> {
     let mut c = estado.config.lock().unwrap();
     c.projetos.retain(|p| p.id != id);
+    store::save_json(&arquivo_config(), &*c)
+}
+
+#[tauri::command]
+fn salvar_comando_teste(estado: State<Estado>, id: String, comando: String) -> Result<(), String> {
+    let mut c = estado.config.lock().unwrap();
+    let p = c.projetos.iter_mut().find(|p| p.id == id).ok_or("Projeto não encontrado.")?;
+    let cmd = comando.trim();
+    p.comando_teste = (!cmd.is_empty()).then(|| cmd.to_string());
     store::save_json(&arquivo_config(), &*c)
 }
 
@@ -794,6 +805,7 @@ pub fn run() {
             listar_entregas,
             ler_relatorio,
             abrir_caminho,
+            salvar_comando_teste,
         ])
         .run(tauri::generate_context!())
         .expect("erro ao iniciar o Agentes Hub");
@@ -817,7 +829,8 @@ mod teste_tarefa_real {
             modelo_forcado: None,
             esforco: Some("low".into()),
             executar_etapas: true,
-            etapa_de: None,
+            testar: true,
+                etapa_de: None,
         };
         match super::tarefa::executar(None, config, cat, pedido).await {
             Ok(r) => {
@@ -828,6 +841,59 @@ mod teste_tarefa_real {
             }
             Err(e) => println!("ERRO: {e}"),
         }
+    }
+
+    /// O agente entrega, o teste do projeto falha, o Hub devolve o erro e o agente corrige.
+    /// Projeto temporário com um teste que pede um detalhe que o pedido não menciona.
+    #[tokio::test]
+    #[ignore]
+    async fn e2e_teste_e_correcao() {
+        let pasta = std::env::temp_dir().join(format!("hub-teste-{}", crate::store::random_id()));
+        std::fs::create_dir_all(&pasta).unwrap();
+        std::fs::write(pasta.join("calc.py"), "def soma(a, b):\n    return a + b\n").unwrap();
+        std::fs::write(
+            pasta.join("test_calc.py"),
+            "from calc import soma, multiplica\n\nassert soma(2, 3) == 5\nassert multiplica(2, 3) == 6\n\
+             # Regra do projeto: números podem chegar como texto.\nassert multiplica('2', 3) == 6, \"multiplica('2', 3) deveria dar 6\"\nprint('TESTES OK')\n",
+        )
+        .unwrap();
+        let mut config = super::carregar_config();
+        let cat = super::carregar_catalogo();
+        let projeto = super::ProjetoRef {
+            id: crate::store::random_id(),
+            nome: "Teste correção".into(),
+            caminho: pasta.to_string_lossy().into_owned(),
+            modelo_projeto: "web".into(),
+            criado_em: crate::store::now_iso(),
+            orcamento_mensal_usd: None,
+            comando_teste: Some("python test_calc.py".into()),
+        };
+        crate::project::inicializar(&projeto, "Biblioteca Python pequena.").unwrap();
+        config.projetos.push(projeto.clone());
+        let agentes = crate::project::carregar_agentes(&projeto).unwrap();
+        let agente = agentes.iter().find(|a| a.pode_escrever_arquivos && a.id != "documentador" && a.id != "orquestrador").unwrap();
+        println!("pasta={} agente={}", pasta.display(), agente.id);
+        let pedido = super::tarefa::PedidoTarefa {
+            projeto_id: projeto.id.clone(),
+            agente_id: agente.id.clone(),
+            tarefa: "Adicione em calc.py a função multiplica(a, b), que devolve o produto. Grave o calc.py completo.".into(),
+            anexos: vec!["calc.py".into()],
+            incluir_arvore: false,
+            modelo_forcado: None,
+            esforco: Some("low".into()),
+            executar_etapas: false,
+            testar: true,
+            etapa_de: None,
+        };
+        match super::tarefa::executar(None, config, cat, pedido).await {
+            Ok(r) => println!("entrega {} arquivos={:?} avisos={:?}", r.entrega.modelo, r.entrega.arquivos, r.avisos),
+            Err(e) => println!("ERRO: {e}"),
+        }
+        for e in crate::entregas::listar(&projeto).iter().rev() {
+            let t = e.teste.as_ref().map(|t| format!("passou={} codigo={:?} saida={}", t.passou, t.codigo, t.saida.lines().last().unwrap_or("")));
+            println!("- [{}] etapa={:?} {} arquivos={:?} teste={:?}", e.agente_nome, e.indice_etapa, e.status, e.arquivos, t);
+        }
+        println!("calc.py final:\n{}", std::fs::read_to_string(pasta.join("calc.py")).unwrap());
     }
 
     /// Roda uma tarefa de verdade no projeto "Teste Hub" forçando Gemini (agy) e OpenCode.
@@ -853,6 +919,7 @@ mod teste_tarefa_real {
                 modelo_forcado: Some(format!("{prov}/{modelo}")),
                 esforco: None,
                 executar_etapas: false,
+                testar: true,
                 etapa_de: None,
             };
             match super::tarefa::executar(None, config.clone(), cat.clone(), pedido).await {

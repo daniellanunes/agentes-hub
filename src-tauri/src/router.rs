@@ -274,7 +274,7 @@ mod testes {
         // Só Ollama (grátis) e OpenAI (pago, sem chave → indisponível): sobra o local.
         cat.modelos.retain(|m| m.provedor == "ollama");
         let ajustes = Ajustes::default();
-        let proj = ProjetoRef { id: "p".into(), nome: "p".into(), caminho: ".".into(), modelo_projeto: "web".into(), criado_em: String::new(), orcamento_mensal_usd: None };
+        let proj = ProjetoRef { id: "p".into(), nome: "p".into(), caminho: ".".into(), modelo_projeto: "web".into(), criado_em: String::new(), orcamento_mensal_usd: None, comando_teste: None };
         let a = presets::agente_preset("revisor").unwrap();
         let g = Gastos { global: 999.0, projeto: 0.0, agente: 0.0 };
         let plano = planejar(&cat, &ajustes, &proj, &a, Nivel::Economico, 1000, &g);

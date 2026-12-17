@@ -178,6 +178,7 @@ mod testes {
             modelo_projeto: "web".into(),
             criado_em: String::new(),
             orcamento_mensal_usd: None,
+            comando_teste: None,
         }
     }
 

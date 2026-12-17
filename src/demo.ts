@@ -42,6 +42,9 @@ const entregas: Entrega[] = linhas.map((l, i) => ({
   arquivos: l[11], status: l[12], duracaoMs: l[13], nivel: l[14] as Entrega["nivel"], relatorio: `r${i}.md`,
   projetoId: l[0], projetoNome: nomeP(l[0]), caminhoRelatorio: `D:\\Projetos\\${nomeP(l[0])}\\.agentes-hub\\relatorios\\r${i}.md`,
 }));
+// Exemplos de teste rodado depois da entrega.
+entregas[0].teste = { comando: "npm test", passou: true, codigo: 0, saida: "> site@1.0.0 test\n> vitest run\n\n ✓ tests/home.test.ts (4)\n\n Test Files  1 passed (1)\n      Tests  4 passed (4)", duracaoMs: 8200 };
+entregas[2].teste = { comando: "npm test", passou: false, codigo: 1, saida: " FAIL  tests/readme.test.ts > link do index\nAssertionError: expected 'docs/index.html' to be 'index.html'\n Test Files  1 failed (1)", duracaoMs: 6100 };
 
 const agente = (id: string, nome: string, papel: string, descricao: string, nivel: string, pasta = "", escreve = true, modelos: string[] = [], orc: number | null = null, esforco = "high") =>
   ({ id, nome, papel, descricao, promptSistema: "", nivel, modelosPreferidos: modelos, palavrasChave: [], podeEscreverArquivos: escreve, pastaSaida: pasta, orcamentoMensalUsd: orc, maxTokensSaida: 4096, ativo: true, preset: id, esforco });
@@ -123,6 +126,7 @@ export async function invoke<T>(cmd: string, args: Record<string, any> = {}): Pr
       { id: "qoder", nome: "Qoder CLI", descricao: "Qoder AI coding agent", versao: "1.1.114", adicionado: false, precisaNode: true },
     ],
     sair_conta: () => { const s = status.find((x) => x.provedor.id === args.provedor)!; s.disponivel = false; s.motivo = "CLI sem login"; },
+    salvar_comando_teste: () => { const pr = projetos.find((x) => x.id === args.id); if (pr) (pr as { comandoTeste?: string | null }).comandoTeste = (args.comando as string) || null; },
     verificar_atualizacao: () => ({ atual: "0.0.2", nova: { versao: "0.0.3", notas: "## Novidades\n- Exemplo de nota da versão.\n- Outra melhoria.", pagina: "https://github.com/daniellanunes/agentes-hub/releases", instalador: "https://github.com/daniellanunes/agentes-hub/releases/download/v0.0.3/Agentes-Hub_0.0.3_x64-setup.exe", tamanho: 2803817, publicada: "2026-12-18T10:00:00Z" } }),
     instalar_atualizacao: () => { throw new Error("Prévia no navegador: instale pelo app."); },
     login_cli: () => { const s = status.find((x) => x.provedor.id === args.provedor)!; setTimeout(() => { s.disponivel = true; s.motivo = "assinatura"; }, 4000); },

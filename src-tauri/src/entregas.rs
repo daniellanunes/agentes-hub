@@ -161,6 +161,24 @@ pub fn registrar(projeto: &ProjetoRef, e: &Entrega) -> Result<(), String> {
     writeln!(f, "{linha}").map_err(|e| e.to_string())
 }
 
+/// Grava o resultado do teste na linha da entrega (reescreve o registro).
+pub fn anotar_teste(projeto: &ProjetoRef, entrega_id: &str, teste: &crate::teste::ResultadoTeste) -> Result<(), String> {
+    let caminho = project::arquivo_entregas(projeto);
+    let texto = fs::read_to_string(&caminho).map_err(|e| e.to_string())?;
+    let mut saida = String::with_capacity(texto.len() + 512);
+    for l in texto.lines() {
+        match serde_json::from_str::<Entrega>(l) {
+            Ok(mut e) if e.id == entrega_id => {
+                e.teste = Some(teste.clone());
+                saida.push_str(&serde_json::to_string(&e).map_err(|e| e.to_string())?);
+            }
+            _ => saida.push_str(l),
+        }
+        saida.push('\n');
+    }
+    store::write_atomic(&caminho, saida.as_bytes())
+}
+
 pub fn listar(projeto: &ProjetoRef) -> Vec<Entrega> {
     let Ok(texto) = fs::read_to_string(project::arquivo_entregas(projeto)) else { return Vec::new() };
     let mut v: Vec<Entrega> = texto.lines().filter_map(|l| serde_json::from_str(l).ok()).collect();

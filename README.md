@@ -183,6 +183,26 @@ Na mesma aba você também pode:
 - **Sobre o projeto:** o contexto que vai em toda tarefa, como objetivo, tecnologia, padrões e o que evitar. Quanto mais claro, melhores as entregas. Ele fica em `.agentes-hub/contexto.md`.
 - **Histórico:** todas as tarefas do projeto, com data, agente, IA, tokens, custo e arquivos gravados. Cada uma tem o seu relatório.
 
+### Comando de teste: o Hub testa e devolve o erro para o agente
+
+Os agentes escrevem arquivos, mas não rodam nada no seu PC. Quem testa é o Hub.
+
+1. Em **Configurar › Sobre o projeto › Comando de teste**, escreva o comando que roda os testes do projeto. Por exemplo:
+   - `python -m pytest -q`
+   - `npm test`
+   - `cargo test`
+
+   O Hub sugere um comando pelos arquivos do projeto.
+2. Depois que um agente grava arquivos, o Hub roda esse comando na pasta do projeto. O resultado aparece na conversa como **Teste passou** ou **Teste falhou**, com a saída.
+3. Se falhar, o Hub manda a saída do erro para o agente que escreveu o código. O agente corrige e o Hub testa de novo, até 3 vezes. As correções aparecem dentro da resposta.
+4. Num plano do Orquestrador, o teste roda uma vez no fim do plano, porque no meio dele o código ainda está pela metade.
+
+Cuidados com o comando:
+- É sempre o comando que **você** definiu, nunca um inventado pela IA.
+- Use um comando que termine sozinho. Um comando que abre o app fica esperando até o limite de 10 minutos.
+- As ferramentas do comando (Python, pytest, Node…) precisam estar instaladas no PC.
+- Para não testar um pedido específico, desmarque **Rodar o comando de teste depois** em **Anexar**.
+
 ## 7. Início: painel de entregas
 
 A tela **Início** reúne todos os projetos:

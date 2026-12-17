@@ -75,6 +75,9 @@ pub struct ProjetoRef {
     pub criado_em: String,
     #[serde(default)]
     pub orcamento_mensal_usd: Option<f64>,
+    /// Comando que o Hub roda na pasta do projeto depois que um agente grava arquivos.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub comando_teste: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -268,4 +271,7 @@ pub struct Entrega {
     /// Número da etapa no plano (1, 2…).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub indice_etapa: Option<usize>,
+    /// Resultado do comando de teste rodado depois desta entrega.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub teste: Option<crate::teste::ResultadoTeste>,
 }

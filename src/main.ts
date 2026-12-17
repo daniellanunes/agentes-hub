@@ -10,7 +10,8 @@ interface Agente {
   modelosPreferidos: string[]; palavrasChave: string[]; podeEscreverArquivos: boolean; pastaSaida: string;
   orcamentoMensalUsd: number | null; maxTokensSaida: number; ativo: boolean; preset: string | null; esforco?: string | null;
 }
-interface Projeto { id: string; nome: string; caminho: string; modeloProjeto: string; criadoEm: string; orcamentoMensalUsd: number | null; }
+interface Projeto { id: string; nome: string; caminho: string; modeloProjeto: string; criadoEm: string; orcamentoMensalUsd: number | null; comandoTeste?: string | null; }
+interface ResultadoTeste { comando: string; passou: boolean; codigo?: number | null; saida: string; duracaoMs: number; estourouTempo?: boolean; }
 interface Ajustes { preferirAssinatura: boolean; usarLocal: boolean; orcamentoMensalUsd: number; maxContextoChars: number; obsidianAtivo: boolean; obsidianPasta: string; }
 interface ModeloProjeto { id: string; nome: string; descricao: string; agentes: string[]; }
 interface Geral { ajustes: Ajustes; projetos: Projeto[]; gastoMes: number; modelosProjeto: ModeloProjeto[]; presets: Agente[]; pastaDados: string; }
@@ -23,7 +24,7 @@ interface Plano { agenteId: string; agenteNome: string; nivel: Nivel | null; rot
 export interface Entrega {
   id: string; data: string; agenteId: string; agenteNome: string; tarefa: string; provedor: string; modelo: string; via: string;
   tokensEntrada: number; tokensSaida: number; tokensCache: number; custoUsd: number; arquivos: string[]; relatorio: string;
-  resumo: string; status: string; duracaoMs?: number; nivel?: Nivel | null; etapaDe?: string | null; indiceEtapa?: number | null;
+  resumo: string; status: string; duracaoMs?: number; nivel?: Nivel | null; etapaDe?: string | null; indiceEtapa?: number | null; teste?: ResultadoTeste | null;
   projetoId?: string; projetoNome?: string; caminhoRelatorio?: string;
 }
 interface ResultadoEtapa { indice: number; agenteId: string; agenteNome: string; pedido: string; status: string; arquivos: string[]; resumo: string; provedor: string; modelo: string; via: string; custoUsd: number; erro: string | null; caminhoRelatorio: string; }
@@ -595,7 +596,7 @@ async function vistaProjeto() {
   const abas = (Object.keys(nomes) as (keyof typeof nomes)[]).map((a) => `<button role="tab" aria-selected="${aba === a}" class="${aba === a ? "ativo" : ""}" data-aba="${a}">${nomes[a]}</button>`).join("");
   let corpo = "";
   if (aba === "agentes") corpo = vistaAgentes();
-  else if (aba === "contexto") corpo = `<div class="form"><p class="suave">Descreva o projeto: objetivo, tecnologias, regras de estilo. Todo agente lê isto antes de cada tarefa; curto e objetivo sai mais barato.</p><textarea id="ctx" aria-label="Sobre o projeto" style="min-height:360px">${esc(d.contexto)}</textarea><div class="botoes"><button data-acao="salvar-contexto">Salvar contexto</button></div></div>`;
+  else if (aba === "contexto") corpo = htmlComandoTeste() + `<div class="form"><p class="suave">Descreva o projeto: objetivo, tecnologias, regras de estilo. Todo agente lê isto antes de cada tarefa; curto e objetivo sai mais barato.</p><textarea id="ctx" aria-label="Sobre o projeto" style="min-height:360px">${esc(d.contexto)}</textarea><div class="botoes"><button data-acao="salvar-contexto">Salvar contexto</button></div></div>`;
   else {
     listaProjeto = await chamar<Entrega[]>("listar_entregas", { projetoId: d.projeto.id }).catch(() => []);
     corpo = medidas(listaProjeto, d.gastoMes, d.projeto.orcamentoMensalUsd) + (listaProjeto.length ? tabelaEntregas(listaProjeto, false) : vazioEntregas(true));
@@ -678,6 +679,7 @@ let executarEtapas = true;
 let pedidoPendente = "";
 let conversaLimite = 20;
 let painelAnexos = false;
+let testarDepois = true;
 
 const metaEntrega = (e: { provedor: string; modelo: string; via: string; custoUsd: number; duracaoMs?: number }) =>
   e.modelo ? `${esc(nomeModelo(e.provedor, e.modelo))} · ${esc(textoVia(e.provedor, e.via))} · ${usd(e.custoUsd)}${e.duracaoMs ? ` · ${duracao(e.duracaoMs)}` : ""}` : "";
@@ -686,8 +688,8 @@ const horaCurta = (iso: string) => new Date(iso).toLocaleString("pt-BR", { day: 
 
 function htmlEtapasMsg(pai: Entrega, r: Resultado | null) {
   const filhos = listaProjeto.filter((e) => e.etapaDe === pai.id).sort((a, b) => (a.indiceEtapa ?? 0) - (b.indiceEtapa ?? 0));
-  const itens: { i: number; agenteId: string; nome: string; status: string; pedido: string; resumo: string; arquivos: string[]; meta: string; erro: string; relatorio: string }[] =
-    filhos.map((e) => ({ i: e.indiceEtapa ?? 0, agenteId: e.agenteId, nome: e.agenteNome, status: e.status, pedido: e.tarefa, resumo: e.status === "falhou" ? "" : e.resumo, arquivos: e.arquivos, meta: metaEntrega(e), erro: e.status === "falhou" ? e.resumo : "", relatorio: e.caminhoRelatorio ?? "" }));
+  const itens: { i: number; agenteId: string; nome: string; status: string; pedido: string; resumo: string; arquivos: string[]; meta: string; erro: string; relatorio: string; teste?: ResultadoTeste | null }[] =
+    filhos.map((e) => ({ i: e.indiceEtapa ?? 0, agenteId: e.agenteId, nome: e.agenteNome, status: e.status, pedido: e.tarefa, resumo: e.status === "falhou" ? "" : e.resumo, arquivos: e.arquivos, meta: metaEntrega(e), erro: e.status === "falhou" ? e.resumo : "", relatorio: e.caminhoRelatorio ?? "", teste: e.teste }));
   // Etapas que não chegaram a rodar só existem no resultado da última execução.
   for (const x of r?.entrega.id === pai.id ? r.etapas ?? [] : []) {
     if (!itens.some((i) => i.i === x.indice)) itens.push({ i: x.indice, agenteId: x.agenteId, nome: x.agenteNome, status: x.status, pedido: x.pedido, resumo: "", arquivos: [], meta: "", erro: x.erro ?? "", relatorio: "" });
@@ -695,11 +697,12 @@ function htmlEtapasMsg(pai: Entrega, r: Resultado | null) {
   if (!itens.length) return "";
   itens.sort((a, b) => a.i - b.i);
   const feitas = itens.filter((x) => x.status === "ok" || x.status === "parcial").length;
-  return `<div class="etapas-msg"><div class="etapas-cab">Plano executado: ${feitas} de ${itens.length} etapas entregues</div>
+  const cab = pai.agenteId === "orquestrador" ? `Plano executado: ${feitas} de ${itens.length} etapas entregues` : `Correções depois do teste: ${itens.length}`;
+  return `<div class="etapas-msg"><div class="etapas-cab">${cab}</div>
     <ol>${itens.map((x) => `<li class="etapa-msg ${esc(x.status)}">${mascote(agentePorId(x.agenteId), 26)}<div>
       <div class="quem"><b>${x.i}. ${esc(x.nome)}</b><span class="status ${esc(x.status)}">${STATUS[x.status] ?? esc(x.status)}</span>${x.meta ? `<span class="meta">${x.meta}</span>` : ""}</div>
       <div class="pedido-etapa">${esc(x.pedido)}</div>
-      ${x.resumo ? `<div class="texto-msg">${esc(x.resumo)}</div>` : ""}${chipsArquivos(x.arquivos)}
+      ${x.resumo ? `<div class="texto-msg">${esc(x.resumo)}</div>` : ""}${chipsArquivos(x.arquivos)}${htmlTeste(x.teste)}
       ${x.erro ? `<div class="avisos">${esc(x.erro)}</div>` : ""}
       ${x.relatorio ? `<button class="link" data-acao="abrir-arquivo" data-caminho="${esc(x.relatorio)}">Relatório da etapa</button>` : ""}</div></li>`).join("")}</ol></div>`;
 }
@@ -719,7 +722,7 @@ function htmlMensagens() {
       <div class="msg agente">${mascote(ag, 34)}<div class="corpo-msg">
         <div class="quem"><b>${esc(e.agenteNome)}</b><span class="status ${esc(e.status)}">${STATUS[e.status] ?? esc(e.status)}</span>${metaEntrega(e) ? `<span class="meta">${metaEntrega(e)}</span>` : ""}</div>
         ${falhou ? `<div class="avisos">${esc(e.resumo || "Nenhuma IA concluiu a tarefa.")}</div>` : e.resumo && !completa ? `<div class="texto-msg">${esc(e.resumo)}</div>` : ""}
-        ${avisos}${completa}${chipsArquivos(e.arquivos)}${htmlEtapasMsg(e, atual)}
+        ${avisos}${completa}${chipsArquivos(e.arquivos)}${htmlTeste(e.teste)}${htmlEtapasMsg(e, atual)}
         ${e.caminhoRelatorio ? `<div class="acoes-msg"><button class="link" data-acao="abrir-arquivo" data-caminho="${esc(e.caminhoRelatorio)}">Abrir relatório</button></div>` : ""}
       </div></div>`;
   }).join("");
@@ -736,6 +739,36 @@ function htmlMensagens() {
   return antes + msgs + pendente;
 }
 
+/** Comando de teste sugerido pelos arquivos do projeto. */
+function sugestaoTeste() {
+  const tem = (re: RegExp) => arquivosProjeto.some((f) => re.test(f));
+  if (tem(/(^|\/)(pytest\.ini|conftest\.py)$/) || tem(/^tests?\/test_.*\.py$/)) return "python -m pytest -q";
+  if (tem(/^Cargo\.toml$/)) return "cargo test";
+  if (tem(/^package\.json$/)) return "npm test";
+  if (tem(/^go\.mod$/)) return "go test ./...";
+  if (tem(/\.csproj$|\.sln$/)) return "dotnet test";
+  return "";
+}
+
+function htmlComandoTeste() {
+  const d = detalhe!;
+  const sug = sugestaoTeste();
+  return `<section class="form comando-teste"><h2>Comando de teste</h2>
+    <p class="suave">Depois que um agente grava arquivos, o Hub roda este comando na pasta do projeto. Se falhar, a saída volta para o agente corrigir (até 3 vezes). Num plano do Orquestrador, o teste roda no fim do plano. Use um comando que termine sozinho, como os testes; um comando que abre o app fica esperando até o limite de 10 minutos.</p>
+    <div class="linha-campo"><input id="cmd-teste" placeholder="${esc(sug || "Ex.: python -m pytest -q, npm test, cargo test")}" value="${esc(d.projeto.comandoTeste ?? "")}" aria-label="Comando de teste" spellcheck="false">
+    <button data-acao="salvar-comando-teste">Salvar</button></div>
+    ${sug && !d.projeto.comandoTeste ? `<p class="pequeno">Pelos arquivos do projeto, sugiro <button class="link" data-acao="usar-sugestao-teste" data-cmd="${esc(sug)}"><code>${esc(sug)}</code></button>.</p>` : ""}
+    <p class="pequeno suave">O comando roda no seu PC, na pasta do projeto, como se você o digitasse no Prompt de Comando. As dependências dele (Python, pytest, Node…) precisam estar instaladas.</p></section>`;
+}
+
+function htmlTeste(t?: ResultadoTeste | null) {
+  if (!t) return "";
+  const tempo = `${Math.max(1, Math.round(t.duracaoMs / 1000))} s`;
+  const titulo = t.passou ? "Teste passou" : t.estourouTempo ? "Teste passou do tempo" : `Teste falhou${t.codigo != null ? ` (código ${t.codigo})` : ""}`;
+  return `<details class="teste-msg ${t.passou ? "ok" : "falhou"}"><summary><span class="status ${t.passou ? "ok" : "falhou"}">${titulo}</span><code>${esc(t.comando)}</code><span class="meta">${tempo}</span></summary>
+    <pre class="resposta">${esc(t.saida || "(sem saída)")}</pre></details>`;
+}
+
 function vistaTarefa() {
   const d = detalhe!;
   const ativos = d.agentes.filter((a) => a.ativo);
@@ -749,6 +782,7 @@ function vistaTarefa() {
       <div class="painel-anexos" ${painelAnexos ? "" : "hidden"}>
         <input id="t-filtro" placeholder="Filtrar arquivos…" aria-label="Filtrar arquivos"><div class="anexos" id="t-anexos">${lista || '<div class="pequeno suave" style="padding:8px 10px">A pasta ainda não tem arquivos.</div>'}</div>
         <label class="check"><input type="checkbox" id="t-arvore"> Enviar a lista de arquivos do projeto (ajuda o agente a se orientar; custa alguns tokens)</label>
+        <label class="check"><input type="checkbox" id="t-testar" ${testarDepois ? "checked" : ""}> Rodar o comando de teste depois (${detalhe!.projeto.comandoTeste ? `<code>${esc(detalhe!.projeto.comandoTeste)}</code>` : "nenhum definido: Configurar › Sobre o projeto"})</label>
         <label class="check"><input type="checkbox" id="t-etapas" ${executarEtapas ? "checked" : ""}> Quando o Orquestrador atender, executar as etapas do plano (desligado: só o plano)</label>
       </div>
       <div class="caixa-msg">
@@ -996,6 +1030,7 @@ function pedidoTarefa() {
     modeloForcado: $<HTMLInputElement>("#t-modelo").value.trim() || null,
     esforco: esforcoTarefa || null,
     executarEtapas: (document.querySelector("#t-etapas") as HTMLInputElement | null)?.checked ?? executarEtapas,
+    testar: (document.querySelector("#t-testar") as HTMLInputElement | null)?.checked ?? testarDepois,
   };
 }
 
@@ -1149,6 +1184,20 @@ const acoes: Record<string, (el: HTMLElement) => Promise<void> | void> = {
     if (!confirm("Voltar o catálogo ao padrão? Suas edições de preços e modelos serão perdidas.")) return;
     await chamar("restaurar_catalogo");
     render();
+  },
+  "salvar-comando-teste": async () => {
+    const cmd = $<HTMLInputElement>("#cmd-teste").value.trim();
+    await chamar("salvar_comando_teste", { id: detalhe!.projeto.id, comando: cmd });
+    detalhe!.projeto.comandoTeste = cmd || null;
+    const g = geral.projetos.find((p) => p.id === detalhe!.projeto.id);
+    if (g) g.comandoTeste = cmd || null;
+    aviso(cmd ? "Comando de teste salvo." : "Comando de teste removido.", "ok");
+    await render();
+  },
+  "usar-sugestao-teste": (el) => {
+    const c = $<HTMLInputElement>("#cmd-teste");
+    c.value = el.dataset.cmd!;
+    c.focus();
   },
   "salvar-contexto": async () => {
     await chamar("salvar_contexto", { id: detalhe!.projeto.id, texto: $<HTMLTextAreaElement>("#ctx").value });
@@ -1378,6 +1427,7 @@ document.addEventListener("change", (ev) => {
     if (qtd) qtd.textContent = `Anexar${anexos.size ? ` (${anexos.size})` : ""}`;
   }
   if (el.id === "t-agente") agenteTarefa = el.value;
+  if (el.id === "t-testar") testarDepois = el.checked;
   if (el.id === "t-esforco") esforcoTarefa = el.value;
   if (el.id === "np-modelo") atualizarAgentesDoModelo();
 });
