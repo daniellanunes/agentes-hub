@@ -242,6 +242,11 @@ pub fn localizar_cli(comando: &str) -> Option<PathBuf> {
     let home = store::home_dir();
     dirs.push(home.join(".local").join("bin"));
     dirs.push(home.join(".claude").join("local"));
+    // Instaladores oficiais: agy em %LOCALAPPDATA%\agy\bin, OpenCode em ~/.opencode/bin.
+    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+        dirs.push(PathBuf::from(local).join(comando).join("bin"));
+    }
+    dirs.push(home.join(format!(".{comando}")).join("bin"));
     for d in dirs {
         for e in exts {
             let c = d.join(format!("{comando}{e}"));
@@ -253,7 +258,7 @@ pub fn localizar_cli(comando: &str) -> Option<PathBuf> {
     runtime_openbot(comando)
 }
 
-/// CLIs que o OpenBot já baixou (%APPDATA%/OpenBot/provider-runtimes/<nome>/<plataforma>/<versão>/bin).
+/// Último recurso: CLIs que o OpenBot já baixou (%APPDATA%/OpenBot/provider-runtimes/<nome>/<plataforma>/<versão>/bin).
 fn runtime_openbot(comando: &str) -> Option<PathBuf> {
     let (pasta, exe) = match comando {
         "agy" => ("antigravity", "antigravity"),
