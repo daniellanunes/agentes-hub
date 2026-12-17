@@ -454,9 +454,18 @@ pub fn abrir_login(p: &Provedor) -> Result<(), String> {
             linha.push(' ');
             linha.push_str(a);
         }
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let titulo = format!("Entrar na conta - {}", p.nome.replace(['&', '|', '<', '>', '^', '"'], ""));
         let mut c = std::process::Command::new("cmd");
         limpar_ambiente(&mut c);
-        c.args(["/C", "start", "Login", "cmd", "/K", &linha])
+        // "start" cria um terminal próprio e interativo (sem herdar a saída do Hub).
+        // raw_arg mantém as aspas: o título precisa delas, senão o start o trata como programa.
+        c.raw_arg(format!("/C start \"{titulo}\" cmd /K \"{linha}\""))
+            .creation_flags(CREATE_NO_WINDOW)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
             .spawn()
             .map_err(|e| e.to_string())?;
     }

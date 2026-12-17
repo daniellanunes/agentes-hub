@@ -546,6 +546,7 @@ fn abrir_terminal(titulo: &str, exe: &Path, args: &[String], env: &std::collecti
     }
     let script = format!("$Host.UI.RawUI.WindowTitle = 'Entrar: {}'; {defs}{linha}", ps(titulo));
     let mut cmd = std::process::Command::new("powershell");
+    crate::llm::limpar_ambiente(&mut cmd);
     cmd.args(["-NoLogo", "-NoExit", "-ExecutionPolicy", "Bypass", "-Command", &script]);
     #[cfg(windows)]
     {
