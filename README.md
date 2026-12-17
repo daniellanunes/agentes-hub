@@ -36,7 +36,7 @@ O Hub é feito em Tauri 2 + Rust, é leve e **não depende de nenhum outro progr
 
 ## 1. Instalação
 
-1. Baixe o instalador `Agentes Hub_0.0.1_x64-setup.exe`.
+1. Baixe o instalador **`Agentes-Hub_0.0.1_x64-setup.exe`** na [página de versões (Releases)](https://github.com/daniellanunes/agentes-hub/releases/latest), em *Assets*.
 2. Dê dois cliques e siga os passos. O Windows pode mostrar o aviso "O Windows protegeu o computador", porque o instalador ainda não é assinado. Nesse caso, clique em **Mais informações › Executar assim mesmo**.
 3. Abra o **Agentes Hub** pelo menu Iniciar.
 
