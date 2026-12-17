@@ -232,6 +232,18 @@ pub async fn listar_modelos(p: &Provedor) -> Result<Vec<String>, String> {
 // ---------- CLIs com login ----------
 
 /// Encontra o executável de um CLI: PATH (com .cmd/.exe no Windows) e a pasta global do npm.
+/// Tira as variáveis de uma sessão do Claude Code que tenha aberto o Hub:
+/// com elas o programa filho ignora o login da pessoa e não acha a conta.
+pub fn limpar_ambiente(cmd: &mut std::process::Command) {
+    let hospedado = std::env::var_os("CLAUDECODE").is_some();
+    for (k, _) in std::env::vars_os() {
+        let k = k.to_string_lossy().to_string();
+        if k == "CLAUDECODE" || k.starts_with("CLAUDE_CODE_") || k.starts_with("CLAUDE_AGENT_SDK") || (hospedado && k == "ANTHROPIC_BASE_URL") {
+            cmd.env_remove(&k);
+        }
+    }
+}
+
 pub fn localizar_cli(comando: &str) -> Option<PathBuf> {
     let exts: &[&str] = if cfg!(windows) { &[".exe", ".cmd", ".bat", ""] } else { &[""] };
     let mut dirs: Vec<PathBuf> = std::env::var_os("PATH")
@@ -268,7 +280,19 @@ pub fn expandir_home(caminho: &str) -> PathBuf {
 }
 
 pub fn cli_logado(spec: &CliSpec) -> bool {
-    spec.arquivos_credencial.is_empty() || spec.arquivos_credencial.iter().any(|f| expandir_home(f).exists())
+    spec.arquivos_credencial.is_empty() || spec.arquivos_credencial.iter().any(|f| credencial_valida(&expandir_home(f)))
+}
+
+/// O arquivo existe e, se for o login do Claude, ainda tem o token (sair da conta deixa o arquivo vazio).
+fn credencial_valida(arq: &std::path::Path) -> bool {
+    if arq.file_name().is_some_and(|n| n == ".credentials.json") {
+        let Ok(v) = std::fs::read_to_string(arq).map(|t| serde_json::from_str::<serde_json::Value>(&t).unwrap_or_default()) else {
+            return false;
+        };
+        let o = &v["claudeAiOauth"];
+        return ["refreshToken", "accessToken"].iter().any(|k| o[k].as_str().is_some_and(|s| !s.is_empty()));
+    }
+    arq.exists()
 }
 
 async fn chamar_cli(p: &Provedor, modelo: &str, pedido: &Pedido<'_>) -> Result<Resposta, String> {
@@ -313,6 +337,7 @@ async fn chamar_cli(p: &Provedor, modelo: &str, pedido: &Pedido<'_>) -> Result<R
     };
 
     let mut cmd = tokio::process::Command::new(&exe);
+    limpar_ambiente(cmd.as_std_mut());
     cmd.args(&args)
         .current_dir(&pasta)
         .stdin(Stdio::piped())
@@ -429,14 +454,17 @@ pub fn abrir_login(p: &Provedor) -> Result<(), String> {
             linha.push(' ');
             linha.push_str(a);
         }
-        std::process::Command::new("cmd")
-            .args(["/C", "start", "Login", "cmd", "/K", &linha])
+        let mut c = std::process::Command::new("cmd");
+        limpar_ambiente(&mut c);
+        c.args(["/C", "start", "Login", "cmd", "/K", &linha])
             .spawn()
             .map_err(|e| e.to_string())?;
     }
     #[cfg(not(windows))]
     {
-        std::process::Command::new(exe).args(&spec.args_login).spawn().map_err(|e| e.to_string())?;
+        let mut c = std::process::Command::new(exe);
+        limpar_ambiente(&mut c);
+        c.args(&spec.args_login).spawn().map_err(|e| e.to_string())?;
     }
     Ok(())
 }

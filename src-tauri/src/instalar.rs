@@ -42,6 +42,7 @@ pub fn abrir_powershell(nome: &str, script: &str) -> Result<(), String> {
         n = nome.replace('\'', "''")
     );
     let mut cmd = std::process::Command::new("powershell");
+    crate::llm::limpar_ambiente(&mut cmd);
     cmd.args(["-NoLogo", "-NoExit", "-ExecutionPolicy", "Bypass", "-Command", &completo]);
     #[cfg(windows)]
     {

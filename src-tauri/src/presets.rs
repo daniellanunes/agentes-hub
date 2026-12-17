@@ -355,7 +355,7 @@ fn spec(comando: &str, args: &[&str], saida: &str, login: &[&str], cred: &[&str]
     }
 }
 
-pub const VERSAO_CATALOGO: u32 = 6;
+pub const VERSAO_CATALOGO: u32 = 7;
 
 /// Nível estimado pelo nome do modelo (para modelos descobertos nas contas).
 pub fn nivel_pelo_nome(id: &str) -> Nivel {
@@ -379,7 +379,7 @@ pub fn catalogo_padrao() -> Catalogo {
         &["-p", "--output-format", "json", "--model", "{modelo}", "--tools", "", "--strict-mcp-config", "--system-prompt-file", "{sistema_arquivo}"],
         "claude-json",
         &["/login"],
-        &["~/.claude/.credentials.json", "~/.claude.json"],
+        &["~/.claude/.credentials.json"],
     );
     claude.args_esforco = strs(&["--effort", "{esforco}"]);
     let mut agy = spec(

@@ -269,6 +269,7 @@ impl Conexao {
         let inst = instalado(p).ok_or_else(|| format!("{} não está instalado.", p.nome))?;
         let (exe, args) = comando(id, &inst).ok_or_else(|| format!("{}: instalação incompleta, instale de novo.", p.nome))?;
         let mut cmd = tokio::process::Command::new(&exe);
+        crate::llm::limpar_ambiente(cmd.as_std_mut());
         cmd.args(&args)
             .envs(&inst.env)
             .current_dir(cwd)

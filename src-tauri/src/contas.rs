@@ -41,6 +41,7 @@ pub struct ModeloConta {
 
 fn comando(exe: &std::path::Path) -> tokio::process::Command {
     let mut cmd = tokio::process::Command::new(exe);
+    llm::limpar_ambiente(cmd.as_std_mut());
     cmd.current_dir(std::env::temp_dir())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -134,6 +135,10 @@ pub async fn consumo_claude() -> ConsumoConta {
     let mut c = ConsumoConta { provedor: "claude-cli".into(), ..Default::default() };
     match sessao_claude(true).await {
         Ok((init, uso)) => {
+            if init["account"]["tokenSource"] == "none" && init["account"]["apiKeySource"].is_null() {
+                c.erro = Some("Falta entrar na conta do Claude: clique em Entrar na conta em Ajustes.".into());
+                return c;
+            }
             c.conta = init["account"]["email"].as_str().map(String::from);
             c.plano = uso["subscription_type"].as_str().or(init["account"]["subscriptionType"].as_str()).map(String::from);
             let rl = &uso["rate_limits"];
@@ -207,23 +212,6 @@ fn traduzir_esforco(nome: &str) -> String {
     nome.replace("(XHigh)", "(muito alto)").replace("(High)", "(alto)").replace("(Medium)", "(médio)").replace("(Low)", "(baixo)")
 }
 
-// ---------- OpenCode (modelos gratuitos) ----------
-
-fn nome_legivel(id: &str) -> String {
-    id.trim_end_matches("-free")
-        .split('-')
-        .map(|p| {
-            let mut c = p.chars();
-            match c.next() {
-                Some(f) if p.starts_with('v') && p[1..].chars().next().is_some_and(|x| x.is_ascii_digit()) => format!("{f}{}", c.as_str()).to_uppercase(),
-                Some(f) => f.to_uppercase().collect::<String>() + c.as_str(),
-                None => String::new(),
-            }
-        })
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
 pub fn consumo_opencode() -> ConsumoConta {
     ConsumoConta {
         provedor: "opencode".into(),
@@ -253,9 +241,8 @@ mod testes {
     }
 
     #[test]
-    fn nomes_legiveis() {
-        assert_eq!(nome_legivel("big-pickle"), "Big Pickle");
-        assert_eq!(nome_legivel("deepseek-v4.1-flash-free"), "Deepseek V4.1 Flash");
+    fn esforco_traduzido() {
         assert_eq!(traduzir_esforco("Gemini 4 Neon (High)"), "Gemini 4 Neon (alto)");
     }
 }
+
