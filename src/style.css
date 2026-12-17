@@ -494,3 +494,75 @@ dialog > .corpo { padding: 4px 24px 24px; overflow: auto; }
 .notas-versao { max-height: 260px; overflow: auto; white-space: pre-wrap; }
 .item.aviso-atualizacao { color: var(--acento); font-weight: 600; }
 .item.aviso-atualizacao .valor { color: var(--acento); }
+
+/* ===== Conversa do projeto ===== */
+.pagina-conversa { max-width: 920px; margin: 0 auto; min-height: 100%; display: flex; flex-direction: column; }
+.pagina-conversa .cabeca .sec .ic { width: 15px; height: 15px; margin-right: 6px; }
+.voltar { display: inline-flex; align-items: center; gap: 4px; margin-bottom: 10px; }
+.voltar .ic { width: 16px; height: 16px; }
+
+.conversa { flex: 1; display: flex; flex-direction: column; gap: 18px; padding: 8px 0 24px; }
+.mais-antigas { align-self: center; }
+
+.msg.eu { align-self: flex-end; max-width: 78%; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.msg.eu .balao { padding: 11px 15px; border-radius: 16px 16px 4px 16px; background: var(--acento-suave); color: var(--texto); line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.msg.eu time { font-size: 11.5px; color: var(--texto-3); font-variant-numeric: tabular-nums; }
+
+.msg.agente { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 12px; align-items: start; }
+.corpo-msg { min-width: 0; padding-top: 4px; }
+.corpo-msg .quem, .previa-msg .quem { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; }
+.corpo-msg .meta { font-size: 12px; color: var(--texto-3); font-variant-numeric: tabular-nums; }
+.texto-msg { margin-top: 8px; line-height: 1.6; color: var(--texto); white-space: pre-wrap; overflow-wrap: anywhere; max-width: 72ch; }
+.corpo-msg .avisos { overflow-wrap: anywhere; }
+.corpo-msg .progresso { margin-top: 10px; }
+.arquivos-msg { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.arquivos-msg code { padding: 3px 8px; border-radius: 7px; border: 1px solid var(--borda); background: var(--superficie); font: 12px var(--mono); color: var(--texto-2); }
+.acoes-msg { margin-top: 10px; }
+.resposta-completa { margin-top: 10px; }
+.resposta-completa summary { cursor: pointer; font-size: 12.5px; font-weight: 600; color: var(--texto-2); }
+.resposta-completa summary:hover { color: var(--texto); }
+.resposta-completa pre.resposta { margin-top: 8px; }
+
+.etapas-msg { margin-top: 14px; border: 1px solid var(--borda); border-radius: 14px; background: var(--superficie); }
+.etapas-cab { padding: 10px 14px; border-bottom: 1px solid var(--borda); font-size: 12.5px; font-weight: 650; color: var(--texto-2); }
+.etapas-msg ol { list-style: none; margin: 0; padding: 0; }
+.etapa-msg { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 10px; padding: 12px 14px; }
+.etapa-msg + .etapa-msg { border-top: 1px solid var(--borda); }
+.etapa-msg.pulada { opacity: .6; }
+.pedido-etapa { margin-top: 4px; font-size: 12.5px; color: var(--texto-2); line-height: 1.5; }
+.etapa-msg .texto-msg { font-size: 13px; }
+
+.conversa-vazia { margin: auto; padding: 40px 0; max-width: 560px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.conversa-vazia h2 { margin: 6px 0 0; }
+.conversa-vazia p { margin: 0; color: var(--texto-2); line-height: 1.6; }
+.sugestoes { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 8px; }
+.sugestoes button { height: auto; min-height: 30px; padding: 6px 12px; text-align: left; }
+
+/* Caixa de mensagem: fica presa no fim da tela enquanto a conversa rola. */
+.compositor { position: sticky; bottom: -48px; margin: 0 -8px -48px; padding: 12px 8px 22px; background: linear-gradient(to bottom, transparent, var(--fundo) 18px); }
+.caixa-msg { display: flex; align-items: flex-end; gap: 8px; padding: 8px 8px 8px 14px; border: 1px solid var(--borda-forte); border-radius: 16px; background: var(--superficie); box-shadow: var(--sombra-2); transition: border-color var(--rapido), box-shadow var(--rapido); }
+.caixa-msg:focus-within { border-color: var(--acento); box-shadow: var(--sombra-2), 0 0 0 3px var(--acento-suave); }
+.caixa-msg textarea { flex: 1; min-height: 24px; max-height: 240px; padding: 6px 0; border: 0; background: none; resize: none; box-shadow: none; line-height: 1.55; }
+.caixa-msg textarea:focus { box-shadow: none; outline: none; }
+.enviar { width: 36px; height: 36px; padding: 0; flex: none; display: grid; place-items: center; border-radius: 11px; border: 0; background: var(--acento); color: #fff; }
+.enviar:hover:not(:disabled) { background: var(--acento-hover); }
+.enviar:disabled { background: var(--superficie-2); cursor: default; }
+.enviar .ic { width: 18px; height: 18px; }
+.ferramentas { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 8px; }
+.ferramenta { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--texto-2); }
+.ferramenta select { height: 30px; padding: 0 28px 0 10px; font-size: 12.5px; border-radius: 9px; }
+.ferramenta.botao { height: 30px; padding: 0 10px; border-radius: 9px; border: 1px solid var(--borda); background: var(--superficie); font-weight: 600; }
+.ferramenta.botao:hover { color: var(--texto); background: var(--superficie-2); }
+.ferramenta.botao .ic { width: 15px; height: 15px; }
+.seletor-ia.compacto { width: auto; height: 30px; max-width: 260px; font-size: 12.5px; border-radius: 9px; box-shadow: none; }
+.ferramentas .dica { margin-left: auto; font-size: 11.5px; color: var(--texto-3); }
+.painel-anexos, .previa-msg { margin-bottom: 8px; padding: 12px; border: 1px solid var(--borda); border-radius: 14px; background: var(--superficie); box-shadow: var(--sombra-1); }
+.painel-anexos .anexos { max-height: 180px; }
+.painel-anexos > .check { margin-top: 8px; font-size: 12.5px; }
+.previa-msg .quem button { margin-left: auto; }
+.previa-msg #t-previa { margin-top: 8px; max-height: 260px; overflow: auto; }
+@media (max-width: 760px) { .ferramentas .dica { display: none; } .msg.eu { max-width: 92%; } }
+button.link { height: auto; padding: 2px 0; border: 0; background: none; box-shadow: none; color: var(--acento-texto); font-weight: 600; font-size: 12.5px; text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 3px; transition: text-decoration-color var(--rapido), color var(--rapido); }
+button.link:hover { background: none; color: var(--acento-texto); text-decoration-color: currentColor; }
+.etapa-msg button.link { margin-top: 6px; }
+.ferramenta > span:first-child { white-space: nowrap; }

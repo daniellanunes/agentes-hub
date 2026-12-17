@@ -24,7 +24,7 @@ interface Plano { agenteId: string; agenteNome: string; nivel: Nivel | null; rot
 export interface Entrega {
   id: string; data: string; agenteId: string; agenteNome: string; tarefa: string; provedor: string; modelo: string; via: string;
   tokensEntrada: number; tokensSaida: number; tokensCache: number; custoUsd: number; arquivos: string[]; relatorio: string;
-  resumo: string; status: string; duracaoMs?: number; nivel?: Nivel | null;
+  resumo: string; status: string; duracaoMs?: number; nivel?: Nivel | null; etapaDe?: string | null; indiceEtapa?: number | null;
   projetoId?: string; projetoNome?: string; caminhoRelatorio?: string;
 }
 interface ResultadoEtapa { indice: number; agenteId: string; agenteNome: string; pedido: string; status: string; arquivos: string[]; resumo: string; provedor: string; modelo: string; via: string; custoUsd: number; erro: string | null; caminhoRelatorio: string; }
@@ -123,6 +123,9 @@ const ICONES: Record<string, string> = {
   brilho: '<path d="M12 3.5c.6 3.9 2.6 5.9 6.5 6.5-3.9.6-5.9 2.6-6.5 6.5-.6-3.9-2.6-5.9-6.5-6.5 3.9-.6 5.9-2.6 6.5-6.5zM18.5 15.5c.3 1.6 1 2.3 2.5 2.5-1.5.3-2.2 1-2.5 2.5-.3-1.5-1-2.2-2.5-2.5 1.5-.2 2.2-.9 2.5-2.5z"/>',
   ajustes: '<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>',
   atualizar: '<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4.5v4h-4"/>',
+  enviar: '<path d="M12 19V5M6 11l6-6 6 6"/>',
+  anexo: '<path d="M15.5 7.5 9 14a2 2 0 0 0 2.8 2.8l7-7a4 4 0 0 0-5.6-5.6l-7.2 7.2a6 6 0 0 0 8.5 8.5L20 14.4"/>',
+  voltar: '<path d="M14.5 6 8.5 12l6 6"/>',
 };
 const icone = (n: string) => `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONES[n] ?? ""}</svg>`;
 const marca = `<span class="logo" aria-hidden="true">${mascote({ id: "orquestrador" }, 26)}</span>`;
@@ -195,7 +198,7 @@ function renderLateral() {
     ${projetos || '<div class="vazio-lateral">Nenhum projeto ainda.</div>'}
     <button class="item novo ${vista === "novo" ? "ativo" : ""}" data-vista="novo"><span class="nome">${icone("mais")}Novo projeto</span></button>
     <div class="secao">Configurar</div>
-    ${atualizacao?.nova ? `<button class="item aviso-atualizacao" data-vista="ajustes" title="Abrir Ajustes para atualizar"><span class="nome">${icone("mais")}Nova versão ${esc(atualizacao.nova.versao)}</span><span class="valor">atualizar</span></button>` : ""}
+    ${atualizacao?.nova ? `<button class="item aviso-atualizacao" data-vista="ajustes" title="Abrir Ajustes para atualizar"><span class="nome">${icone("atualizar")}Nova versão ${esc(atualizacao.nova.versao)}</span><span class="valor">atualizar</span></button>` : ""}
     <button class="item ${vista === "ajustes" || vista === "provedores" ? "ativo" : ""}" data-vista="provedores"><span class="nome">${icone("ajustes")}Ajustes</span><span class="valor">${prontas ? `${prontas} IAs` : "conectar IA"}</span></button>
     ${htmlContasTrilho()}
     <div class="limite"><div class="rotulo">Gasto com API em ${esc(nomeMes())}</div>
@@ -272,7 +275,14 @@ async function render() {
   else if (vista === "provedores") c.innerHTML = await vistaProvedores();
   else if (vista === "painel") c.innerHTML = vistaPainel();
   else if (vista === "projeto" && detalhe) c.innerHTML = await vistaProjeto();
+  if (vista === "projeto" && aba === "tarefa") rolarConversa();
   if (aberta) carregarDetalhe(aberta);
+}
+
+/** A conversa abre na mensagem mais recente, como num chat. */
+function rolarConversa() {
+  const c = $("#conteudo");
+  requestAnimationFrame(() => (c.scrollTop = c.scrollHeight));
 }
 
 function cabeca(titulo: string, sub: string, acoes = "") {
@@ -573,18 +583,26 @@ async function vistaProvedores() {
 
 async function vistaProjeto() {
   const d = detalhe!;
-  const nomes = { tarefa: "Nova tarefa", agentes: `Time de agentes · ${d.agentes.length}`, contexto: "Sobre o projeto", entregas: "Histórico" };
+  const lim = d.projeto.orcamentoMensalUsd;
+  const sub = `${esc(d.projeto.caminho)} · gasto no mês ${usd(d.gastoMes)}${lim ? ` de ${usd(lim)}` : ""}`;
+  if (aba === "tarefa") {
+    listaProjeto = await chamar<Entrega[]>("listar_entregas", { projetoId: d.projeto.id }).catch(() => listaProjeto);
+    return `<div class="pagina-conversa">${cabeca(esc(d.projeto.nome), sub,
+      `<button class="sec" data-acao="abrir-pasta">${icone("pasta")}Abrir pasta</button><button class="sec" data-aba="agentes">${icone("ajustes")}Configurar projeto</button>`)}
+      ${vistaTarefa()}</div>`;
+  }
+  // Configurações do projeto: fora da conversa.
+  const nomes = { agentes: `Time de agentes · ${d.agentes.length}`, contexto: "Sobre o projeto", entregas: "Histórico" };
   const abas = (Object.keys(nomes) as (keyof typeof nomes)[]).map((a) => `<button role="tab" aria-selected="${aba === a}" class="${aba === a ? "ativo" : ""}" data-aba="${a}">${nomes[a]}</button>`).join("");
   let corpo = "";
-  if (aba === "tarefa") corpo = vistaTarefa();
-  else if (aba === "agentes") corpo = vistaAgentes();
+  if (aba === "agentes") corpo = vistaAgentes();
   else if (aba === "contexto") corpo = `<div class="form"><p class="suave">Descreva o projeto: objetivo, tecnologias, regras de estilo. Todo agente lê isto antes de cada tarefa; curto e objetivo sai mais barato.</p><textarea id="ctx" aria-label="Sobre o projeto" style="min-height:360px">${esc(d.contexto)}</textarea><div class="botoes"><button data-acao="salvar-contexto">Salvar contexto</button></div></div>`;
   else {
     listaProjeto = await chamar<Entrega[]>("listar_entregas", { projetoId: d.projeto.id }).catch(() => []);
     corpo = medidas(listaProjeto, d.gastoMes, d.projeto.orcamentoMensalUsd) + (listaProjeto.length ? tabelaEntregas(listaProjeto, false) : vazioEntregas(true));
   }
-  const lim = d.projeto.orcamentoMensalUsd;
-  return `${cabeca(esc(d.projeto.nome), `${esc(d.projeto.caminho)} · gasto no mês ${usd(d.gastoMes)}${lim ? ` de ${usd(lim)}` : ""}`,
+  return `<button class="link voltar" data-aba="tarefa">${icone("voltar")}Voltar à conversa</button>
+    ${cabeca(`Configurar ${esc(d.projeto.nome)}`, sub,
     `<button class="sec" data-acao="abrir-pasta">Abrir pasta</button><button class="sec" data-acao="orcamento-projeto">${lim ? `Limite ${usd(lim)}` : "Definir limite"}</button><button class="perigo" data-acao="remover-projeto">Remover da lista</button>`)}
     <div class="abas" role="tablist">${abas}</div>${corpo}`;
 }
@@ -607,64 +625,99 @@ function htmlParar() {
     ? `<p class="pequeno suave" style="margin:0 16px 12px">Vai parar depois da etapa em andamento.</p>`
     : `<div style="padding:0 16px 12px"><button class="mini sec" data-acao="parar-plano">Parar depois desta etapa</button></div>`;
 }
-function htmlEtapas(r: Resultado) {
-  const etapas = r.etapas ?? [];
-  if (!etapas.length) return "";
-  const feitas = etapas.filter((e) => e.status === "ok" || e.status === "parcial").length;
-  const total = etapas.reduce((t, e) => t + e.custoUsd, r.entrega.custoUsd);
-  const itens = etapas.map((e) => `<li class="etapa-plano ${esc(e.status)}">
-      <div class="etapa-topo">${mascote(agentePorId(e.agenteId), 30)}<div class="etapa-titulo"><b>${e.indice}. ${esc(e.agenteNome)}</b> <span class="status ${esc(e.status)}">${STATUS[e.status] ?? esc(e.status)}</span>
-        ${e.modelo ? `<span class="pequeno suave">${esc(nomeModelo(e.provedor, e.modelo))} · ${esc(textoVia(e.provedor, e.via))} · ${usd(e.custoUsd)}</span>` : ""}</div>
-        ${e.caminhoRelatorio ? `<button class="mini sec" data-acao="abrir-arquivo" data-caminho="${esc(e.caminhoRelatorio)}">Relatório</button>` : ""}</div>
-      <p class="pequeno etapa-pedido">${esc(e.pedido)}</p>
-      ${e.resumo ? `<p class="pequeno">${esc(e.resumo)}</p>` : ""}
-      ${e.arquivos.length ? `<p class="pequeno"><b>Arquivos:</b> ${e.arquivos.map((a) => `<code>${esc(a)}</code>`).join(" ")}</p>` : ""}
-      ${e.erro ? `<div class="avisos">${esc(e.erro)}</div>` : ""}</li>`).join("");
-  return `<h2 style="margin-top:22px">Etapas do plano <span class="pequeno suave">${feitas} de ${etapas.length} entregues · total ${usd(total)}</span></h2><ol class="etapas-plano">${itens}</ol>`;
-}
 
 let agenteTarefa = "auto";
 let executarEtapas = true;
-function cartoesAgente(agentes: Agente[]) {
-  const auto = `<button type="button" class="cartao-agente" role="radio" aria-checked="${agenteTarefa === "auto"}" data-escolher-agente="auto">${mascote(null, 36)}<b>Automático</b><small>escolhe pelo assunto</small></button>`;
-  return auto + agentes.filter((a) => a.ativo).map((a) => `<button type="button" class="cartao-agente" role="radio" aria-checked="${agenteTarefa === a.id}" data-escolher-agente="${a.id}" title="${esc(a.descricao)}">
-    ${mascote(a, 36)}<b>${esc(a.nome)}</b><small>${a.modelosPreferidos[0] ? esc(textoModelo(a.modelosPreferidos[0])) : "IA automática"}</small></button>`).join("");
+/** Pedido em andamento (aparece como mensagem enquanto o time trabalha). */
+let pedidoPendente = "";
+let conversaLimite = 20;
+let painelAnexos = false;
+
+const metaEntrega = (e: { provedor: string; modelo: string; via: string; custoUsd: number; duracaoMs?: number }) =>
+  e.modelo ? `${esc(nomeModelo(e.provedor, e.modelo))} · ${esc(textoVia(e.provedor, e.via))} · ${usd(e.custoUsd)}${e.duracaoMs ? ` · ${duracao(e.duracaoMs)}` : ""}` : "";
+const chipsArquivos = (arqs: string[]) => (arqs.length ? `<div class="arquivos-msg">${arqs.map((a) => `<code>${esc(a)}</code>`).join("")}</div>` : "");
+const horaCurta = (iso: string) => new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+
+function htmlEtapasMsg(pai: Entrega, r: Resultado | null) {
+  const filhos = listaProjeto.filter((e) => e.etapaDe === pai.id).sort((a, b) => (a.indiceEtapa ?? 0) - (b.indiceEtapa ?? 0));
+  const itens: { i: number; agenteId: string; nome: string; status: string; pedido: string; resumo: string; arquivos: string[]; meta: string; erro: string; relatorio: string }[] =
+    filhos.map((e) => ({ i: e.indiceEtapa ?? 0, agenteId: e.agenteId, nome: e.agenteNome, status: e.status, pedido: e.tarefa, resumo: e.status === "falhou" ? "" : e.resumo, arquivos: e.arquivos, meta: metaEntrega(e), erro: e.status === "falhou" ? e.resumo : "", relatorio: e.caminhoRelatorio ?? "" }));
+  // Etapas que não chegaram a rodar só existem no resultado da última execução.
+  for (const x of r?.entrega.id === pai.id ? r.etapas ?? [] : []) {
+    if (!itens.some((i) => i.i === x.indice)) itens.push({ i: x.indice, agenteId: x.agenteId, nome: x.agenteNome, status: x.status, pedido: x.pedido, resumo: "", arquivos: [], meta: "", erro: x.erro ?? "", relatorio: "" });
+  }
+  if (!itens.length) return "";
+  itens.sort((a, b) => a.i - b.i);
+  const feitas = itens.filter((x) => x.status === "ok" || x.status === "parcial").length;
+  return `<div class="etapas-msg"><div class="etapas-cab">Plano executado: ${feitas} de ${itens.length} etapas entregues</div>
+    <ol>${itens.map((x) => `<li class="etapa-msg ${esc(x.status)}">${mascote(agentePorId(x.agenteId), 26)}<div>
+      <div class="quem"><b>${x.i}. ${esc(x.nome)}</b><span class="status ${esc(x.status)}">${STATUS[x.status] ?? esc(x.status)}</span>${x.meta ? `<span class="meta">${x.meta}</span>` : ""}</div>
+      <div class="pedido-etapa">${esc(x.pedido)}</div>
+      ${x.resumo ? `<div class="texto-msg">${esc(x.resumo)}</div>` : ""}${chipsArquivos(x.arquivos)}
+      ${x.erro ? `<div class="avisos">${esc(x.erro)}</div>` : ""}
+      ${x.relatorio ? `<button class="link" data-acao="abrir-arquivo" data-caminho="${esc(x.relatorio)}">Relatório da etapa</button>` : ""}</div></li>`).join("")}</ol></div>`;
 }
 
-const htmlEsforcos = () => `<div class="esforcos" role="group" aria-label="Esforço">${ESFORCOS.map(([v, n]) =>
-  `<button type="button" data-esforco="${v}" aria-pressed="${esforcoTarefa === v}">${n}</button>`).join("")}</div>`;
+function htmlMensagens() {
+  const r = ultimoResultado;
+  const tops = listaProjeto.filter((e) => !e.etapaDe).sort((a, b) => a.data.localeCompare(b.data));
+  const visiveis = tops.slice(-conversaLimite);
+  const antes = tops.length > visiveis.length ? `<button class="sec mini mais-antigas" data-acao="conversa-mais">Ver ${Math.min(20, tops.length - visiveis.length)} conversas anteriores</button>` : "";
+  const msgs = visiveis.map((e) => {
+    const atual = r?.entrega.id === e.id ? r : null;
+    const ag = agentePorId(e.agenteId);
+    const falhou = e.status === "falhou";
+    const avisos = atual ? [...atual.avisos, ...atual.erros].map((a) => `<div class="avisos">${esc(a)}</div>`).join("") : "";
+    const completa = atual && atual.resposta.trim() ? `<details class="resposta-completa" ${atual.etapas?.length ? "" : "open"}><summary>${atual.etapas?.length ? "Ver o plano do Orquestrador" : "Resposta completa"}</summary><pre class="resposta">${esc(atual.resposta)}</pre></details>` : "";
+    return `<div class="msg eu"><div class="balao">${esc(e.tarefa)}</div><time>${horaCurta(e.data)}</time></div>
+      <div class="msg agente">${mascote(ag, 34)}<div class="corpo-msg">
+        <div class="quem"><b>${esc(e.agenteNome)}</b><span class="status ${esc(e.status)}">${STATUS[e.status] ?? esc(e.status)}</span>${metaEntrega(e) ? `<span class="meta">${metaEntrega(e)}</span>` : ""}</div>
+        ${falhou ? `<div class="avisos">${esc(e.resumo || "Nenhuma IA concluiu a tarefa.")}</div>` : e.resumo && !completa ? `<div class="texto-msg">${esc(e.resumo)}</div>` : ""}
+        ${avisos}${completa}${chipsArquivos(e.arquivos)}${htmlEtapasMsg(e, atual)}
+        ${e.caminhoRelatorio ? `<div class="acoes-msg"><button class="link" data-acao="abrir-arquivo" data-caminho="${esc(e.caminhoRelatorio)}">Abrir relatório</button></div>` : ""}
+      </div></div>`;
+  }).join("");
+  const pendente = executando
+    ? `<div class="msg eu"><div class="balao">${esc(pedidoPendente)}</div></div>
+      <div class="msg agente">${mascote(agenteTarefa === "auto" ? null : agentePorId(agenteTarefa), 34, "trabalhando")}<div class="corpo-msg">
+        <div class="quem"><b>Trabalhando nisso…</b></div><ol class="progresso" id="t-progresso">${htmlProgresso()}</ol><div id="t-parar">${htmlParar()}</div></div></div>`
+    : "";
+  if (!msgs && !pendente) {
+    return `<div class="conversa-vazia">${mascote(null, 64)}<h2>O que o time vai fazer?</h2>
+      <p>Escreva o pedido na caixa abaixo. No modo Automático o Hub escolhe o agente; pedidos grandes vão para o Orquestrador, que divide em etapas e chama cada agente.</p>
+      <div class="sugestoes">${["Crie a página inicial do site com cabeçalho, destaque e rodapé", "Revise o código e aponte os problemas mais graves", "Escreva o README explicando como rodar o projeto"].map((t) => `<button class="sec mini" data-sugestao="${esc(t)}">${esc(t)}</button>`).join("")}</div></div>`;
+  }
+  return antes + msgs + pendente;
+}
 
 function vistaTarefa() {
   const d = detalhe!;
+  const ativos = d.agentes.filter((a) => a.ativo);
+  if (agenteTarefa !== "auto" && !ativos.some((a) => a.id === agenteTarefa)) agenteTarefa = "auto";
+  const opcoesAgente = [`<option value="auto" ${agenteTarefa === "auto" ? "selected" : ""}>Automático</option>`, ...ativos.map((a) => `<option value="${esc(a.id)}" ${agenteTarefa === a.id ? "selected" : ""}>${esc(a.nome)}</option>`)].join("");
+  const opcoesEsforco = ESFORCOS.map(([v, n]) => `<option value="${v}" ${esforcoTarefa === v ? "selected" : ""}>${n}</option>`).join("");
   const lista = arquivosProjeto.slice(0, 1500).map((f) => `<label class="check"><input type="checkbox" data-anexo="${esc(f)}" ${anexos.has(f) ? "checked" : ""}>${esc(f)}</label>`).join("");
-  const r = ultimoResultado;
-  const resultado = r ? `<h2>Entrega</h2>
-      <div><span class="status ${esc(r.entrega.status)}" style="margin-right:10px">${STATUS[r.entrega.status] ?? esc(r.entrega.status)}</span><span class="etiqueta">${esc(r.entrega.agenteNome)}</span><span class="etiqueta">${esc(nomeModelo(r.entrega.provedor, r.entrega.modelo))} · ${esc(textoVia(r.entrega.provedor, r.entrega.via))}</span><span class="etiqueta">${usd(r.entrega.custoUsd)}</span><span class="etiqueta">${num(r.entrega.tokensEntrada + r.entrega.tokensCache)} → ${num(r.entrega.tokensSaida)} tokens</span><span class="etiqueta">${duracao(r.entrega.duracaoMs)}</span></div>
-      ${r.entrega.arquivos.length ? `<p style="margin-top:6px"><b>Arquivos gravados:</b> ${r.entrega.arquivos.map((a) => `<code>${esc(a)}</code>`).join(" ")}</p>` : ""}
-      ${[...r.avisos, ...r.erros].map((a) => `<div class="avisos">${esc(a)}</div>`).join("")}
-      ${htmlEtapas(r)}
-      ${r.etapas?.length ? `<details class="avancado" style="margin-top:14px"><summary>Plano do orquestrador</summary><pre class="resposta" style="margin-top:10px">${esc(r.resposta)}</pre></details>` : `<pre class="resposta" style="margin-top:10px">${esc(r.resposta)}</pre>`}
-      <div class="botoes"><button class="sec" data-acao="abrir-arquivo" data-caminho="${esc(r.caminhoRelatorio)}">Abrir relatório</button><button class="sec" data-acao="abrir-pasta">Abrir pasta do projeto</button></div>` : "";
-  return `<div class="duas"><div>
-      <div class="etapa"><span class="n-etapa">1</span><div><label for="t-texto">O que você precisa?</label>
-        <textarea id="t-texto" placeholder="Ex.: Crie a página de contato com formulário e validação."></textarea></div></div>
-      <div class="etapa"><span class="n-etapa">2</span><div><label>Quem faz</label>
-        <input type="hidden" id="t-agente" value="${esc(agenteTarefa)}">
-        <div class="cartoes-agente" role="radiogroup" aria-label="Quem faz">${cartoesAgente(d.agentes)}</div>
-        <div class="ajuda">Cada agente tem um papel e as IAs dele. Veja e edite em Time de agentes.</div></div></div>
-      <div class="etapa"><span class="n-etapa">3</span><div><div class="linha">
-        <div><label>Com qual IA</label><button type="button" class="seletor-ia" data-seletor="t-modelo" aria-haspopup="listbox" aria-expanded="false">${rotuloModelo(modeloTarefa)}</button><input type="hidden" id="t-modelo" value="${esc(modeloTarefa)}"></div>
-        <div style="flex:0 0 330px"><label>Esforço</label>${htmlEsforcos()}</div></div>
-        <div class="ajuda">Sem escolher, o agente usa as IAs dele em ordem e passa para a próxima se uma estiver sem limite. Mais esforço = resposta mais pensada e mais demorada.</div></div></div>
-      <details class="avancado"><summary>Opções avançadas: anexar arquivos <span id="t-qtd">(${anexos.size} selecionado${anexos.size === 1 ? "" : "s"})</span></summary>
-        <input id="t-filtro" placeholder="Filtrar arquivos…" aria-label="Filtrar arquivos" style="margin-top:8px"><div class="anexos" id="t-anexos">${lista || '<div class="pequeno suave" style="padding:8px 10px">A pasta ainda não tem arquivos.</div>'}</div>
+  return `<div class="conversa" id="conversa">${htmlMensagens()}</div>
+    <div class="compositor">
+      ${plano ? `<div class="previa-msg"><div class="quem"><b>Quem vai fazer e quanto custa</b><button class="link" data-acao="fechar-previa">Fechar</button></div><div id="t-previa">${htmlPlano()}</div></div>` : ""}
+      <div class="painel-anexos" ${painelAnexos ? "" : "hidden"}>
+        <input id="t-filtro" placeholder="Filtrar arquivos…" aria-label="Filtrar arquivos"><div class="anexos" id="t-anexos">${lista || '<div class="pequeno suave" style="padding:8px 10px">A pasta ainda não tem arquivos.</div>'}</div>
         <label class="check"><input type="checkbox" id="t-arvore"> Enviar a lista de arquivos do projeto (ajuda o agente a se orientar; custa alguns tokens)</label>
-        <label class="check"><input type="checkbox" id="t-etapas" ${executarEtapas ? "checked" : ""}> Quando o Orquestrador atender, executar as etapas do plano chamando cada agente (desligado: só o plano)</label></details>
-      <div class="botoes"><button data-acao="executar" ${executando ? 'disabled class="ocupado" data-ocupado="Executando…"' : ""}>Executar tarefa</button><button class="sec" data-acao="previa">Ver quem vai fazer</button></div>
-    </div>
-    <div class="painel"><header><h3>Quem vai fazer e quanto custa</h3></header><div class="corpo" id="t-previa">${htmlPlano()}</div>
-      ${progresso.length ? `<header class="andamento">${mascote(agenteTarefa === "auto" ? null : agentePorId(agenteTarefa), 34, executando ? "trabalhando" : "")}<h3>${executando ? "Trabalhando nisso…" : "Andamento"}</h3></header><ol class="progresso" id="t-progresso">${htmlProgresso()}</ol><div id="t-parar">${htmlParar()}</div>` : ""}</div>
-    </div>${resultado}`;
+        <label class="check"><input type="checkbox" id="t-etapas" ${executarEtapas ? "checked" : ""}> Quando o Orquestrador atender, executar as etapas do plano (desligado: só o plano)</label>
+      </div>
+      <div class="caixa-msg">
+        <textarea id="t-texto" rows="1" placeholder="Peça algo ao time… Ex.: crie a página de contato com formulário e validação" aria-label="Pedido"></textarea>
+        <button class="enviar" data-acao="executar" aria-label="Enviar pedido" title="Enviar (Enter)" ${executando ? "disabled" : ""}>${executando ? '<span class="giro" aria-hidden="true"></span>' : icone("enviar")}</button>
+      </div>
+      <div class="ferramentas">
+        <label class="ferramenta"><span>Quem faz</span><select id="t-agente">${opcoesAgente}</select></label>
+        <span class="ferramenta"><span>IA</span><button type="button" class="seletor-ia compacto" data-seletor="t-modelo" aria-haspopup="listbox" aria-expanded="false">${rotuloModelo(modeloTarefa)}</button><input type="hidden" id="t-modelo" value="${esc(modeloTarefa)}"></span>
+        <label class="ferramenta"><span>Esforço</span><select id="t-esforco">${opcoesEsforco}</select></label>
+        <button type="button" class="ferramenta botao" data-acao="alternar-anexos" aria-expanded="${painelAnexos}">${icone("anexo")}<span id="t-qtd">Anexar${anexos.size ? ` (${anexos.size})` : ""}</span></button>
+        <button type="button" class="ferramenta botao" data-acao="previa">Ver quem vai fazer</button>
+        <span class="dica">Enter envia · Shift+Enter quebra a linha</span>
+      </div>
+    </div>`;
 }
 
 function vistaAgentes() {
@@ -1088,8 +1141,27 @@ const acoes: Record<string, (el: HTMLElement) => Promise<void> | void> = {
     render();
   },
   previa: async () => {
+    const texto = $<HTMLTextAreaElement>("#t-texto").value;
+    if (!texto.trim()) return aviso("Escreva o pedido para ver quem vai fazer.", "erro");
     plano = await chamar<Plano>("previa_rota", { pedido: pedidoTarefa() });
-    $("#t-previa").innerHTML = htmlPlano();
+    await render();
+    $<HTMLTextAreaElement>("#t-texto").value = texto;
+  },
+  "fechar-previa": async () => {
+    const texto = $<HTMLTextAreaElement>("#t-texto").value;
+    plano = null;
+    await render();
+    $<HTMLTextAreaElement>("#t-texto").value = texto;
+  },
+  "alternar-anexos": (el) => {
+    painelAnexos = !painelAnexos;
+    document.querySelector(".painel-anexos")?.toggleAttribute("hidden", !painelAnexos);
+    el.setAttribute("aria-expanded", String(painelAnexos));
+  },
+  "conversa-mais": async () => {
+    conversaLimite += 20;
+    const c = document.getElementById("conversa");
+    if (c) c.innerHTML = htmlMensagens();
   },
   "verificar-atualizacao": () => verificarAtualizacao(false),
   "instalar-atualizacao": async () => {
@@ -1120,17 +1192,14 @@ const acoes: Record<string, (el: HTMLElement) => Promise<void> | void> = {
     executarEtapas = pedido.executarEtapas;
     progresso = ["Preparando…"];
     ultimoResultado = null;
-    const campos = { texto: pedido.tarefa, modelo: $<HTMLInputElement>("#t-modelo").value, agente: pedido.agenteId, arvore: pedido.incluirArvore };
+    plano = null;
+    pedidoPendente = pedido.tarefa.trim();
+    // Como numa conversa: a caixa fica vazia e o pedido vira mensagem. Se falhar, o texto volta.
     const restaurar = () => {
       const t = document.querySelector<HTMLTextAreaElement>("#t-texto");
-      if (!t) return;
-      t.value = campos.texto;
-      $<HTMLInputElement>("#t-modelo").value = campos.modelo;
-      $<HTMLInputElement>("#t-agente").value = campos.agente;
-      $<HTMLInputElement>("#t-arvore").checked = campos.arvore;
+      if (t && !t.value) t.value = pedido.tarefa;
     };
     await render();
-    restaurar();
     try {
       ultimoResultado = await chamar<Resultado>("executar_tarefa", { pedido });
       const et = ultimoResultado.etapas ?? [];
@@ -1143,6 +1212,7 @@ const acoes: Record<string, (el: HTMLElement) => Promise<void> | void> = {
       /* the toast already showed the error */
     } finally {
       executando = false;
+      pedidoPendente = "";
       if (vista === "projeto" && detalhe?.projeto.id === pedido.projetoId) {
         await render();
         if (!ultimoResultado) restaurar();
@@ -1170,6 +1240,13 @@ document.addEventListener("click", async (ev) => {
     $<HTMLInputElement>("#t-agente").value = agenteTarefa;
     document.querySelectorAll<HTMLElement>("[data-escolher-agente]").forEach((b) => b.setAttribute("aria-checked", String(b === cartao)));
     cartao.querySelector(".mascote")?.animate([{ transform: "translateY(0)" }, { transform: "translateY(-7px)" }, { transform: "translateY(0)" }], { duration: 380, easing: "cubic-bezier(.3,1.6,.5,1)" });
+    return;
+  }
+  const sugestao = alvoClique.closest<HTMLElement>("[data-sugestao]");
+  if (sugestao) {
+    const t = $<HTMLTextAreaElement>("#t-texto");
+    t.value = sugestao.dataset.sugestao!;
+    t.focus();
     return;
   }
   const botaoEsforco = alvoClique.closest<HTMLElement>("button[data-esforco]");
@@ -1228,13 +1305,29 @@ document.addEventListener("keydown", (ev) => {
   }
 });
 
+document.addEventListener("keydown", (ev) => {
+  const el = ev.target as HTMLElement;
+  if (el.id === "t-texto" && ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) {
+    ev.preventDefault();
+    acoes.executar(el);
+  }
+});
+document.addEventListener("input", (ev) => {
+  const el = ev.target as HTMLTextAreaElement;
+  if (el.id !== "t-texto") return;
+  el.style.height = "auto";
+  el.style.height = `${Math.min(el.scrollHeight, 240)}px`;
+});
+
 document.addEventListener("change", (ev) => {
   const el = ev.target as HTMLInputElement;
   if (el.dataset.anexo !== undefined) {
     el.checked ? anexos.add(el.dataset.anexo) : anexos.delete(el.dataset.anexo);
     const qtd = document.querySelector("#t-qtd");
-    if (qtd) qtd.textContent = `(${anexos.size} selecionado${anexos.size === 1 ? "" : "s"})`;
+    if (qtd) qtd.textContent = `Anexar${anexos.size ? ` (${anexos.size})` : ""}`;
   }
+  if (el.id === "t-agente") agenteTarefa = el.value;
+  if (el.id === "t-esforco") esforcoTarefa = el.value;
   if (el.id === "np-modelo") atualizarAgentesDoModelo();
 });
 
@@ -1269,6 +1362,7 @@ if (naTauri) {
     if (el) el.innerHTML = htmlProgresso();
     const parar = document.querySelector("#t-parar");
     if (parar) parar.innerHTML = htmlParar();
+    if (vista === "projeto" && aba === "tarefa") rolarConversa();
   });
 }
 

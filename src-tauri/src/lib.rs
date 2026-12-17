@@ -757,6 +757,7 @@ mod teste_tarefa_real {
             modelo_forcado: None,
             esforco: Some("low".into()),
             executar_etapas: true,
+            etapa_de: None,
         };
         match super::tarefa::executar(None, config, cat, pedido).await {
             Ok(r) => {
@@ -792,6 +793,7 @@ mod teste_tarefa_real {
                 modelo_forcado: Some(format!("{prov}/{modelo}")),
                 esforco: None,
                 executar_etapas: false,
+                etapa_de: None,
             };
             match super::tarefa::executar(None, config.clone(), cat.clone(), pedido).await {
                 Ok(r) => println!("ok agente={} via={} modelo={}/{} tokens={}/{} ms={} arquivos={:?} avisos={:?}",

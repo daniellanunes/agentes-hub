@@ -32,6 +32,9 @@ pub struct PedidoTarefa {
     /// Quando o orquestrador atende: executar as etapas do plano chamando cada agente.
     #[serde(default = "sim")]
     pub executar_etapas: bool,
+    /// Preenchidos pelo Hub quando a tarefa é uma etapa de plano.
+    #[serde(skip)]
+    pub etapa_de: Option<(String, usize, String)>,
 }
 
 fn sim() -> bool {
@@ -324,6 +327,7 @@ pub async fn executar(
             modelo_forcado: None,
             esforco: pedido.esforco.clone(),
             executar_etapas: false,
+            etapa_de: Some((r.entrega.id.clone(), i + 1, etapa.pedido.clone())),
         };
         match executar_uma(&app, &config, &catalogo, &sub).await {
             Ok(e) => {
@@ -480,7 +484,8 @@ async fn executar_uma(
         mes: store::current_month(),
         agente_id: m.agente.id.clone(),
         agente_nome: m.agente.nome.clone(),
-        tarefa: pedido.tarefa.trim().chars().take(2000).collect(),
+        // Numa etapa de plano, guarda o pedido da etapa (o texto montado vai só para a IA).
+        tarefa: pedido.etapa_de.as_ref().map_or(pedido.tarefa.as_str(), |(_, _, t)| t.as_str()).trim().chars().take(2000).collect(),
         provedor: String::new(),
         modelo: String::new(),
         via: String::new(),
@@ -495,6 +500,8 @@ async fn executar_uma(
         tentativas,
         duracao_ms: inicio.elapsed().as_millis() as u64,
         nivel: Some(m.nivel),
+        etapa_de: pedido.etapa_de.as_ref().map(|(id, _, _)| id.clone()),
+        indice_etapa: pedido.etapa_de.as_ref().map(|(_, i, _)| *i),
     };
 
     let Some((rota, resposta)) = sucesso else {

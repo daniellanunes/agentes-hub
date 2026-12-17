@@ -305,6 +305,24 @@ fn credencial_valida(arq: &std::path::Path) -> bool {
     arq.exists()
 }
 
+/// Tira o motivo de uma saída de erro: o texto de "result"/"error" quando é JSON,
+/// senão a primeira linha útil, sem despejar o JSON inteiro na tela.
+pub fn motivo_legivel(saida: &str) -> String {
+    for l in saida.lines().rev() {
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(l.trim()) else { continue };
+        for chave in ["/result", "/error/message", "/error", "/message"] {
+            if let Some(t) = v.pointer(chave).and_then(|x| x.as_str()).filter(|t| !t.trim().is_empty()) {
+                return t.trim().chars().take(300).collect();
+            }
+        }
+        if v.get("duration_api_ms").is_some() {
+            return "o programa terminou sem resposta (o modelo pode não estar disponível no seu plano)".into();
+        }
+    }
+    let linha = saida.lines().map(str::trim).find(|l| !l.is_empty() && !l.starts_with('{')).unwrap_or("erro desconhecido");
+    linha.chars().take(300).collect()
+}
+
 /// Sai da conta do programa (sem abrir janela).
 pub async fn sair_cli(p: &Provedor) -> Result<(), String> {
     let spec = p.cli.as_ref().ok_or("Este provedor usa chave de API, não conta.")?;
@@ -403,7 +421,7 @@ async fn chamar_cli(p: &Provedor, modelo: &str, pedido: &Pedido<'_>) -> Result<R
     }
     if !saida.status.success() && arquivo.is_none() && !stdout.contains("\"event\":\"result\"") {
         let msg = if stderr.trim().is_empty() { stdout.clone() } else { stderr.clone() };
-        return Err(format!("{} falhou: {}", p.nome, msg.chars().take(400).collect::<String>().trim()));
+        return Err(format!("{} falhou: {}", p.nome, motivo_legivel(&msg)));
     }
     let estimativa = |t: &str| (t.len() / 4) as u64;
     let mut r = Resposta::default();
@@ -516,6 +534,13 @@ pub fn abrir_login(p: &Provedor) -> Result<(), String> {
 #[cfg(test)]
 mod testes {
     use super::*;
+
+    #[test]
+    fn motivo_sem_json_cru() {
+        assert_eq!(motivo_legivel(r#"{"type":"result","is_error":true,"result":"Model not available"}"#), "Model not available");
+        assert!(motivo_legivel(r#"{"duration_api_ms":0,"stop_reason":"stop_sequence","usage":{"input_tokens":0}}"#).contains("não estar disponível"));
+        assert_eq!(motivo_legivel("Error: sem rede\n  at x"), "Error: sem rede");
+    }
     use crate::{entregas, presets};
 
     /// Teste real contra o Ollama local (grátis). Rode com: cargo test -- --ignored e2e_ollama

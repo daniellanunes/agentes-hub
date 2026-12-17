@@ -262,4 +262,10 @@ pub struct Entrega {
     /// Nível do modelo que fez a entrega.
     #[serde(default)]
     pub nivel: Option<Nivel>,
+    /// Etapa de um plano: id da entrega do orquestrador que planejou.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub etapa_de: Option<String>,
+    /// Número da etapa no plano (1, 2…).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub indice_etapa: Option<usize>,
 }
