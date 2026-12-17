@@ -448,7 +448,7 @@ const abasAjustes = () => `<div class="abas" role="tablist" aria-label="Ajustes"
 /** IAs que entram pela conta (programa instalado), e não por chave de API. */
 const eConta = (p: Provedor) => p.tipo === "cli" || p.tipo === "acp";
 const grupoIa = (s: StatusProvedor) =>
-  s.provedor.id === "opencode" || s.provedor.local ? "gratis" : s.provedor.tipo === "acp" ? "agentes" : s.provedor.tipo === "cli" ? "conta" : "api";
+  s.provedor.id === "opencode" || s.provedor.local ? "gratis" : eConta(s.provedor) ? (s.disponivel ? "conta" : "agentes") : "api";
 async function vistaProvedores() {
   const lista = await chamar<StatusProvedor[]>("status_provedores");
   provedoresIa = lista;
@@ -483,7 +483,7 @@ async function vistaProvedores() {
     const busca = (eConta(p) ? "" : `<button class="mini sec" data-acao="buscar-modelos" data-id="${p.id}">Ver modelos</button>`) +
       (s.removivel ? `<button class="mini perigo" data-acao="remover-provedor" data-id="${p.id}">Remover</button>` : "");
     const uso = grupoIa(s) === "conta" && s.disponivel ? `<div class="uso-papel" id="uso-${p.id}">${htmlUsoPapel(p.id)}</div>` : "";
-    return `<div class="prov"><div><div class="nome">${esc(p.nome)}</div><div class="estado">${estado}</div></div><div class="tipo">${({ conta: "Conta", agentes: "Agente", gratis: "Grátis", api: "API" } as Record<string, string>)[grupoIa(s)]}</div><div class="acao">${acao}</div><div>${busca}</div>${uso}</div>`;
+    return `<div class="prov"><div><div class="nome">${esc(p.nome)}</div><div class="estado">${estado}</div></div><div class="tipo">${({ conta: "Conta", agentes: "Conta", gratis: "Grátis", api: "API" } as Record<string, string>)[grupoIa(s)]}</div><div class="acao">${acao}</div><div>${busca}</div>${uso}</div>`;
   };
   const visiveis = lista.filter((s) => s.provedor.id !== "gemini-cli" || s.disponivel);
   const secao = (g: string, titulo: string, texto: string) => {
@@ -502,8 +502,8 @@ async function vistaProvedores() {
       <td class="r"><button class="mini perigo" data-acao="cat-remover" data-i="${i}">Remover</button></td></tr>`).join("");
   return `${cabeca("Ajustes", "Conecte pelo menos uma IA. Contas e modelos grátis não cobram por tarefa; chaves de API cobram por uso.",
       `<button class="sec" data-acao="atualizar-modelos">Atualizar modelos</button><button class="sec" data-acao="atualizar-consumo">Atualizar consumo</button>`)}${abasAjustes()}
-    ${secao("conta", "Contas que você já paga", "Entre uma vez na conta: o Hub usa o limite do seu plano. Aqui você vê quanto ainda resta e quando reinicia.")}
-    ${secao("agentes", "Agentes de programação", "ChatGPT, Copilot, Cursor, Grok, Kimi e outros: cada um usa a própria conta. Instale, entre na conta e o Hub traz todos os modelos e níveis de esforço dele. Os agentes vêm do registro oficial ACP e ficam numa pasta do próprio Hub.")}
+    ${secao("conta", "Contas conectadas", "Já instaladas e com login: o Hub usa o limite do seu plano. Aqui você vê quanto ainda resta e quando reinicia.")}
+    ${secao("agentes", "Outros agentes", "Claude, Gemini, ChatGPT, Copilot, Cursor, Grok, Kimi e outros: cada um usa a própria conta. Instale, entre na conta e ele sobe para Contas conectadas, com todos os modelos e níveis de esforço dele.")}
     ${secao("gratis", "Grátis", "Modelos gratuitos do OpenCode e modelos locais do Ollama. Bons para tarefas simples ou como reserva.")}
     ${secao("api", "Chaves de API (pago por uso)", "Opcional. Cada tarefa paga mostra o custo no histórico, e você pode pôr um limite por mês em Ajustes.")}
     <section class="grupo-ias"><h2>Mais agentes do registro ACP</h2><p>O registro oficial tem dezenas de agentes (Amp, Goose, Junie, Qoder, Kilo…). Adicione os que quiser e instale como os outros.</p>
