@@ -148,6 +148,9 @@ pub enum TipoProvedor {
 pub struct AcpSpec {
     /// Id do agente no registro (ex.: "codex-acp", "cursor").
     pub registro: String,
+    /// Prefixo que o agente põe nos ids dos modelos (ex.: "opencode/"); o catálogo guarda sem ele.
+    #[serde(default)]
+    pub prefixo_modelo: String,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]

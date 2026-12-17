@@ -286,7 +286,7 @@ pub fn agente_acp(registro: &str, nome: &str) -> Provedor {
         local: false,
         cli: None,
         site_chave: String::new(),
-        acp: Some(AcpSpec { registro: registro.into() }),
+        acp: Some(AcpSpec { registro: registro.into(), prefixo_modelo: String::new() }),
     }
 }
 
@@ -355,7 +355,7 @@ fn spec(comando: &str, args: &[&str], saida: &str, login: &[&str], cred: &[&str]
     }
 }
 
-pub const VERSAO_CATALOGO: u32 = 5;
+pub const VERSAO_CATALOGO: u32 = 6;
 
 /// Nível estimado pelo nome do modelo (para modelos descobertos nas contas).
 pub fn nivel_pelo_nome(id: &str) -> Nivel {
@@ -392,14 +392,18 @@ pub fn catalogo_padrao() -> Catalogo {
     agy.formato_entrada = "antigravity-json".into();
     agy.args_esforco = strs(&["--effort", "{esforco}"]);
     agy.pasta_isolada = true;
-    let mut opencode = spec("opencode", &["run", "-m", "opencode/{modelo}", "--format", "json"], "opencode-json", &["auth", "login"], &[]);
-    opencode.pasta_isolada = true;
+    // OpenCode pelo registro ACP: binário oficial conferido por sha256, sem precisar do Node.js.
+    let mut opencode = agente_acp("opencode", "OpenCode (modelos grátis)");
+    opencode.id = "opencode".into();
+    if let Some(a) = opencode.acp.as_mut() {
+        a.prefixo_modelo = "opencode/".into();
+    }
 
     let mut provedores = vec![
         // Contas/assinaturas (CLI). Custo por token = 0: já pago na assinatura.
         cli("claude-cli", "Claude (conta Claude)", claude),
         cli("agy", "Gemini (conta Google · Antigravity)", agy),
-        cli("opencode", "OpenCode (modelos grátis)", opencode),
+        opencode,
         // Chaves de API.
         api("anthropic", "Anthropic (API)", Anthropic, "https://api.anthropic.com", "ANTHROPIC_API_KEY", "https://console.anthropic.com/settings/keys"),
         api("openai", "OpenAI (API)", Openai, "https://api.openai.com/v1", "OPENAI_API_KEY", "https://platform.openai.com/api-keys"),

@@ -74,6 +74,14 @@ fn carregar_catalogo() -> Catalogo {
                 None => c.modelos.push(m.clone()),
             }
         }
+        if c.versao < 6 {
+            // OpenCode agora roda pelo agente ACP oficial (sem Node.js).
+            if let Some(novo) = padrao.provedores.iter().find(|p| p.id == "opencode") {
+                for x in c.provedores.iter_mut().filter(|p| p.id == "opencode") {
+                    *x = novo.clone();
+                }
+            }
+        }
         if c.versao < 5 {
             // Codex agora entra como "ChatGPT" pelo agente ACP oficial; o Gemini CLI antigo saiu.
             c.provedores.retain(|p| p.id != "codex-cli" && p.id != "gemini-cli");
@@ -356,6 +364,25 @@ async fn instalar_cli(estado: State<'_, Estado>, provedor: String) -> Result<(),
     instalar::abrir_instalacao(&p)
 }
 
+/// Acrescenta ao catálogo os modelos que a conta informou (e atualiza os nomes dos que já existem).
+fn mesclar_modelos(cat: &mut Catalogo, prov: &str, lista: &[(String, String)]) {
+    for (id, nome) in lista {
+        match cat.modelos.iter_mut().find(|x| x.provedor == prov && &x.modelo == id) {
+            Some(x) => x.nome = nome.clone(),
+            None => cat.modelos.push(Modelo {
+                provedor: prov.into(),
+                nivel: presets::nivel_pelo_nome(id),
+                modelo: id.clone(),
+                nome: nome.clone(),
+                preco_entrada: 0.0,
+                preco_saida: 0.0,
+                preco_cache: 0.0,
+                ativo: true,
+            }),
+        }
+    }
+}
+
 /// Confere se o agente ACP abre uma sessão (login ok) e traz os modelos dele para o catálogo.
 #[tauri::command]
 async fn verificar_acp(estado: State<'_, Estado>, provedor: String) -> Result<serde_json::Value, String> {
@@ -367,21 +394,7 @@ async fn verificar_acp(estado: State<'_, Estado>, provedor: String) -> Result<se
             if lista.is_empty() {
                 lista.push(("padrao".into(), "Modelo padrão da conta".into()));
             }
-            for (id, nome) in &lista {
-                match cat.modelos.iter_mut().find(|x| x.provedor == p.id && &x.modelo == id) {
-                    Some(x) => x.nome = nome.clone(),
-                    None => cat.modelos.push(Modelo {
-                        provedor: p.id.clone(),
-                        nivel: presets::nivel_pelo_nome(id),
-                        modelo: id.clone(),
-                        nome: nome.clone(),
-                        preco_entrada: 0.0,
-                        preco_saida: 0.0,
-                        preco_cache: 0.0,
-                        ativo: true,
-                    }),
-                }
-            }
+            mesclar_modelos(&mut cat, &p.id, &lista);
             store::save_json(&arquivo_catalogo(), &cat)?;
             *estado.catalogo.lock().unwrap() = cat;
             Ok(json!({ "pronto": true, "modelos": lista.len(), "esforcos": s.esforcos }))
@@ -525,9 +538,31 @@ async fn consumo_contas(estado: State<'_, Estado>) -> Result<Vec<contas::Consumo
 /// Pergunta a cada conta quais modelos ela oferece e acrescenta os novos ao catálogo.
 #[tauri::command]
 async fn atualizar_modelos_contas(estado: State<'_, Estado>) -> Result<Catalogo, String> {
-    let (claude, agy, opencode) = tokio::join!(contas::modelos_claude(), contas::modelos_agy(), contas::modelos_opencode());
+    // Agentes ACP instalados e com login: cada um diz os modelos que tem.
+    let agentes: Vec<Provedor> = estado
+        .catalogo
+        .lock()
+        .unwrap()
+        .provedores
+        .iter()
+        .filter(|p| p.tipo == TipoProvedor::Acp && acp::instalado(p).is_some() && acp::verificado(p))
+        .cloned()
+        .collect();
+    let sondas = async {
+        let mut v = Vec::new();
+        for p in &agentes {
+            if let Ok(s) = acp::sondar(p).await {
+                v.push((p.id.clone(), s.modelos));
+            }
+        }
+        v
+    };
+    let (claude, agy, acps) = tokio::join!(contas::modelos_claude(), contas::modelos_agy(), sondas);
     let mut cat = estado.catalogo.lock().unwrap().clone();
-    for (prov, lista) in [("claude-cli", claude), ("agy", agy), ("opencode", opencode)] {
+    for (prov, lista) in acps {
+        mesclar_modelos(&mut cat, &prov, &lista);
+    }
+    for (prov, lista) in [("claude-cli", claude), ("agy", agy)] {
         for m in lista.unwrap_or_default() {
             match cat.modelos.iter_mut().find(|x| x.provedor == prov && x.modelo == m.id) {
                 Some(x) => x.nome = m.nome,

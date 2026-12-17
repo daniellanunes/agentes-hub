@@ -45,6 +45,10 @@ pub struct Sondagem {
     pub esforcos: Vec<String>,
 }
 
+fn prefixo(p: &Provedor) -> &str {
+    p.acp.as_ref().map_or("", |a| a.prefixo_modelo.as_str())
+}
+
 pub fn pasta(id: &str) -> PathBuf {
     store::data_dir().join("acp").join(id)
 }
@@ -187,11 +191,17 @@ pub async fn script_instalacao(p: &Provedor) -> Result<String, String> {
             let destino = bin.join(cmd.trim_start_matches("./").trim_start_matches(".\\"));
             s += &format!("Move-Item -Force '{}' '{}'; ", ps(&arq.to_string_lossy()), ps(&destino.to_string_lossy()));
         } else {
-            s += &format!(
-                "tar -xf '{arq}' -C '{bin}'; if ($LASTEXITCODE) {{ throw 'Falha ao extrair o pacote.' }}; Remove-Item -Force '{arq}'; ",
-                arq = ps(&arq.to_string_lossy()),
-                bin = ps(&bin.to_string_lossy())
-            );
+            // Zip: Expand-Archive. tar.gz: o tar.exe do próprio Windows (outro "tar" no PATH, como o do Git, não entende C:\).
+            let arq_ps = ps(&arq.to_string_lossy());
+            let bin_ps = ps(&bin.to_string_lossy());
+            if arq_nome == "pacote.zip" {
+                s += &format!("Expand-Archive -Force -LiteralPath '{arq_ps}' -DestinationPath '{bin_ps}'; ");
+            } else {
+                s += &format!(
+                    "& (Join-Path $env:SystemRoot 'System32\\tar.exe') -xf '{arq_ps}' -C '{bin_ps}'; if ($LASTEXITCODE) {{ throw 'Falha ao extrair o pacote.' }}; "
+                );
+            }
+            s += &format!("Remove-Item -Force '{arq_ps}'; ");
         }
         (Instalado { versao, tipo: "binario".into(), pacote: String::new(), cmd, args: strs(&w["args"]), env: env_de(&w["env"]) }, s)
     } else if let Some(n) = dist.get("npx") {
@@ -456,7 +466,19 @@ pub async fn sondar(p: &Provedor) -> Result<Sondagem, String> {
         let s = c.nova_sessao(&cwd).await;
         let _ = c.filho.kill().await;
         match s {
-            Ok(s) => Ok(Sondagem { modelos: modelos_da_sessao(&s), esforcos: esforcos_da_sessao(&s) }),
+            Ok(s) => {
+                let pre = prefixo(p);
+                let modelos = modelos_da_sessao(&s)
+                    .into_iter()
+                    .map(|(id, nome)| {
+                        let id = id.strip_prefix(pre).filter(|_| !pre.is_empty()).map(String::from).unwrap_or(id);
+                        // "OpenCode / Big Pickle" -> "Big Pickle"
+                        let nome = nome.rsplit(" / ").next().unwrap_or(&nome).to_string();
+                        (id, nome)
+                    })
+                    .collect();
+                Ok(Sondagem { modelos, esforcos: esforcos_da_sessao(&s) })
+            }
             Err(Falha::Login(m)) => {
                 marcar_verificado(&id, false);
                 Err(format!("LOGIN: {m}"))
@@ -541,6 +563,9 @@ pub async fn chamar(p: &Provedor, modelo: &str, pedido: &Pedido<'_>) -> Result<R
         let sessao = c.nova_sessao(&cwd).await.map_err(|e| e.texto(&p.nome))?;
         let sid = sessao["sessionId"].clone();
         let cfg = opcoes_config(&sessao);
+        let pre = prefixo(p);
+        let modelo = if !pre.is_empty() && !modelo.is_empty() && !modelo.starts_with(pre) { format!("{pre}{modelo}") } else { modelo.to_string() };
+        let modelo = modelo.as_str();
         if !modelo.is_empty() && modelo != "padrao" {
             if let Some(o) = opcao_de(&cfg, "model", &["model"]) {
                 let _ = c.pedir("session/set_config_option", json!({ "sessionId": sid, "configId": o["id"], "value": modelo })).await;

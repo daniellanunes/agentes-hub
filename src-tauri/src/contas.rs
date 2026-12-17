@@ -209,15 +209,6 @@ fn traduzir_esforco(nome: &str) -> String {
 
 // ---------- OpenCode (modelos gratuitos) ----------
 
-pub async fn modelos_opencode() -> Result<Vec<ModeloConta>, String> {
-    let saida = rodar("opencode", &["models"]).await?;
-    Ok(saida
-        .lines()
-        .filter_map(|l| l.trim().strip_prefix("opencode/"))
-        .map(|id| ModeloConta { id: id.to_string(), nome: nome_legivel(id) })
-        .collect())
-}
-
 fn nome_legivel(id: &str) -> String {
     id.trim_end_matches("-free")
         .split('-')
@@ -255,7 +246,7 @@ mod testes {
         let g = consumo_agy().await;
         println!("agy erro={:?}", g.erro);
         for j in &g.janelas { println!("  {} restante {:.0}%", j.nome, j.restante); }
-        for (n, l) in [("claude", modelos_claude().await), ("agy", modelos_agy().await), ("opencode", modelos_opencode().await)] {
+        for (n, l) in [("claude", modelos_claude().await), ("agy", modelos_agy().await)] {
             let l = l.unwrap_or_default();
             println!("{n}: {} modelos; ex.: {:?}", l.len(), l.iter().take(4).map(|m| &m.nome).collect::<Vec<_>>());
         }

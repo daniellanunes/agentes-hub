@@ -474,7 +474,9 @@ mod testes {
         let cat = presets::catalogo_padrao();
         for (prov, modelo) in [("agy", "gemini-4-neon-low"), ("opencode", "big-pickle")] {
             let p = cat.provedores.iter().find(|p| p.id == prov).unwrap();
-            println!("{prov} usa {:?}", localizar_cli(&p.cli.as_ref().unwrap().comando));
+            if let Some(c) = p.cli.as_ref() {
+                println!("{prov} usa {:?}", localizar_cli(&c.comando));
+            }
             let pedido = Pedido { sistema: "Responda em uma palavra.", usuario: "Qual a cor do céu limpo?", max_saida: 50, pasta_trabalho: ".", esforco: Some("low") };
             match chamar(p, modelo, &pedido).await {
                 Ok(r) => println!("{prov}: {:?} entrada={} saida={}", r.texto.trim(), r.tokens_entrada, r.tokens_saida),
