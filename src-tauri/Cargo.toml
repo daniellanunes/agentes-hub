@@ -1,6 +1,6 @@
 [package]
 name = "agentes-hub"
-version = "0.0.3"
+version = "0.0.4"
 description = "Agentes de IA pré-configurados por projeto, multi-provedor e econômico"
 edition = "2021"
 
