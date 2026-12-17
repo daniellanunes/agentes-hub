@@ -15,7 +15,7 @@ interface Ajustes { preferirAssinatura: boolean; usarLocal: boolean; orcamentoMe
 interface ModeloProjeto { id: string; nome: string; descricao: string; agentes: string[]; }
 interface Geral { ajustes: Ajustes; projetos: Projeto[]; gastoMes: number; modelosProjeto: ModeloProjeto[]; presets: Agente[]; pastaDados: string; }
 interface Provedor { id: string; nome: string; tipo: string; urlBase: string; envChave: string; precisaChave: boolean; local: boolean; siteChave: string; cli: { comando?: string } | null; }
-interface StatusProvedor { provedor: Provedor; disponivel: boolean; motivo: string; temChaveSalva: boolean; cliInstalado: boolean; comandoInstalacao?: string | null; }
+interface StatusProvedor { provedor: Provedor; disponivel: boolean; motivo: string; temChaveSalva: boolean; cliInstalado: boolean; cliDoOpenbot?: boolean; comandoInstalacao?: string | null; }
 interface Modelo { provedor: string; modelo: string; nome?: string; nivel: Nivel; precoEntrada: number; precoSaida: number; precoCache: number; ativo: boolean; }
 interface Catalogo { versao: number; provedores: Provedor[]; modelos: Modelo[]; }
 interface Rota { provedorId: string; provedorNome: string; modelo: string; nivel: Nivel; via: string; estimativaUsd: number; }
@@ -402,7 +402,7 @@ function acompanhar(id: string, etapa: "instalar" | "login") {
     if (acompanhando.get(id) !== etapa) return;
     const lista = await chamar<StatusProvedor[]>("status_provedores").catch(() => [] as StatusProvedor[]);
     const s = lista.find((x) => x.provedor.id === id);
-    const pronto = etapa === "instalar" ? s?.cliInstalado : s?.disponivel;
+    const pronto = etapa === "instalar" ? s?.cliInstalado && !s.cliDoOpenbot : s?.disponivel;
     if (s && pronto) {
       acompanhando.delete(id);
       provedoresIa = lista;
@@ -447,6 +447,9 @@ async function vistaProvedores() {
         acao = `<span class="pequeno suave">Não precisa de login.</span>`;
       } else {
         acao = `<button class="mini ${s.disponivel ? "sec" : ""}" data-acao="login" data-id="${p.id}">${s.disponivel ? "Trocar de conta" : "Entrar na conta"}</button>`;
+      }
+      if (!esperando && s.cliDoOpenbot && s.comandoInstalacao) {
+        acao += `<span class="pequeno suave">Usando o programa que veio com o OpenBot.</span><button class="mini sec" data-acao="instalar" data-id="${p.id}">Instalar o oficial</button>`;
       }
     } else if (p.precisaChave) {
       acao = `<input type="password" id="chave-${p.id}" aria-label="Chave de ${esc(p.nome)}" placeholder="${s.temChaveSalva ? "Chave salva: cole outra para trocar" : `Cole a chave${p.envChave ? ` (ou defina ${p.envChave})` : ""}`}">

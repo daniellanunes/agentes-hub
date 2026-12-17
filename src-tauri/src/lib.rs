@@ -291,6 +291,8 @@ struct StatusProvedor {
     motivo: String,
     tem_chave_salva: bool,
     cli_instalado: bool,
+    /// O programa achado é a cópia que o OpenBot baixou (some se o OpenBot for desinstalado).
+    cli_do_openbot: bool,
     /// Comando do instalador oficial (vazio quando não dá para instalar pelo app).
     comando_instalacao: Option<String>,
 }
@@ -303,9 +305,11 @@ fn status_provedores(estado: State<Estado>) -> Vec<StatusProvedor> {
         .into_iter()
         .map(|p| {
             let d = router::disponivel(&p, &ajustes);
+            let exe = p.cli.as_ref().and_then(|s| llm::localizar_cli(&s.comando));
             StatusProvedor {
                 tem_chave_salva: p.precisa_chave && secrets::ler(&p.id, "").is_some(),
-                cli_instalado: p.cli.as_ref().map_or(false, |s| llm::localizar_cli(&s.comando).is_some()),
+                cli_instalado: exe.is_some(),
+                cli_do_openbot: exe.as_ref().is_some_and(|e| e.to_string_lossy().contains("OpenBot")),
                 comando_instalacao: instalar::comando_instalacao(&p),
                 disponivel: d.is_ok(),
                 motivo: d.unwrap_or_else(|e| e),
