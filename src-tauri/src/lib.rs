@@ -1,3 +1,4 @@
+mod acp;
 mod contas;
 mod entregas;
 mod instalar;
@@ -72,6 +73,11 @@ fn carregar_catalogo() -> Catalogo {
                 Some(_) => {}
                 None => c.modelos.push(m.clone()),
             }
+        }
+        if c.versao < 5 {
+            // Codex agora entra como "ChatGPT" pelo agente ACP oficial; o Gemini CLI antigo saiu.
+            c.provedores.retain(|p| p.id != "codex-cli" && p.id != "gemini-cli");
+            c.modelos.retain(|m| m.provedor != "codex-cli" && m.provedor != "gemini-cli");
         }
         if c.versao < 3 {
             // Nomes novos dos provedores e o Gemini CLI antigo (conta pessoal descontinuada) fora da rota.
@@ -291,10 +297,10 @@ struct StatusProvedor {
     motivo: String,
     tem_chave_salva: bool,
     cli_instalado: bool,
-    /// O programa achado é a cópia que o OpenBot baixou (some se o OpenBot for desinstalado).
-    cli_do_openbot: bool,
     /// Comando do instalador oficial (vazio quando não dá para instalar pelo app).
     comando_instalacao: Option<String>,
+    /// Provedor próprio ou agente adicionado do registro: dá para tirar do Hub.
+    removivel: bool,
 }
 
 #[tauri::command]
@@ -305,12 +311,18 @@ fn status_provedores(estado: State<Estado>) -> Vec<StatusProvedor> {
         .into_iter()
         .map(|p| {
             let d = router::disponivel(&p, &ajustes);
-            let exe = p.cli.as_ref().and_then(|s| llm::localizar_cli(&s.comando));
             StatusProvedor {
                 tem_chave_salva: p.precisa_chave && secrets::ler(&p.id, "").is_some(),
-                cli_instalado: exe.is_some(),
-                cli_do_openbot: exe.as_ref().is_some_and(|e| e.to_string_lossy().contains("OpenBot")),
-                comando_instalacao: instalar::comando_instalacao(&p),
+                cli_instalado: match p.tipo {
+                    TipoProvedor::Acp => acp::instalado(&p).is_some(),
+                    _ => p.cli.as_ref().map_or(false, |s| llm::localizar_cli(&s.comando).is_some()),
+                },
+                removivel: removivel(&p.id),
+                comando_instalacao: if p.tipo == TipoProvedor::Acp {
+                    Some("baixa a versão oficial do registro ACP".into())
+                } else {
+                    instalar::comando_instalacao(&p)
+                },
                 disponivel: d.is_ok(),
                 motivo: d.unwrap_or_else(|e| e),
                 provedor: p,
@@ -329,18 +341,162 @@ fn apagar_chave(provedor: String) -> Result<(), String> {
     secrets::apagar(&provedor)
 }
 
-#[tauri::command]
-fn instalar_cli(estado: State<Estado>, provedor: String) -> Result<(), String> {
+fn provedor_de(estado: &State<'_, Estado>, id: &str) -> Result<Provedor, String> {
     let cat = estado.catalogo.lock().unwrap().clone();
-    let p = cat.provedores.iter().find(|p| p.id == provedor).ok_or("Provedor não encontrado.")?;
-    instalar::abrir_instalacao(p)
+    cat.provedores.into_iter().find(|p| p.id == id).ok_or_else(|| "Provedor não encontrado.".into())
 }
 
 #[tauri::command]
-fn login_cli(estado: State<Estado>, provedor: String) -> Result<(), String> {
+async fn instalar_cli(estado: State<'_, Estado>, provedor: String) -> Result<(), String> {
+    let p = provedor_de(&estado, &provedor)?;
+    if p.tipo == TipoProvedor::Acp {
+        let script = acp::script_instalacao(&p).await?;
+        return instalar::abrir_powershell(&p.nome, &script);
+    }
+    instalar::abrir_instalacao(&p)
+}
+
+/// Confere se o agente ACP abre uma sessão (login ok) e traz os modelos dele para o catálogo.
+#[tauri::command]
+async fn verificar_acp(estado: State<'_, Estado>, provedor: String) -> Result<serde_json::Value, String> {
+    let p = provedor_de(&estado, &provedor)?;
+    match acp::sondar(&p).await {
+        Ok(s) => {
+            let mut cat = estado.catalogo.lock().unwrap().clone();
+            let mut lista = s.modelos.clone();
+            if lista.is_empty() {
+                lista.push(("padrao".into(), "Modelo padrão da conta".into()));
+            }
+            for (id, nome) in &lista {
+                match cat.modelos.iter_mut().find(|x| x.provedor == p.id && &x.modelo == id) {
+                    Some(x) => x.nome = nome.clone(),
+                    None => cat.modelos.push(Modelo {
+                        provedor: p.id.clone(),
+                        nivel: presets::nivel_pelo_nome(id),
+                        modelo: id.clone(),
+                        nome: nome.clone(),
+                        preco_entrada: 0.0,
+                        preco_saida: 0.0,
+                        preco_cache: 0.0,
+                        ativo: true,
+                    }),
+                }
+            }
+            store::save_json(&arquivo_catalogo(), &cat)?;
+            *estado.catalogo.lock().unwrap() = cat;
+            Ok(json!({ "pronto": true, "modelos": lista.len(), "esforcos": s.esforcos }))
+        }
+        Err(e) if e.starts_with("LOGIN:") => Ok(json!({ "pronto": false, "login": true, "motivo": e.trim_start_matches("LOGIN:").trim() })),
+        Err(e) => Err(e),
+    }
+}
+
+/// Agentes do registro ACP oficial, marcando os que já estão no Hub.
+#[tauri::command]
+async fn registro_acp(estado: State<'_, Estado>) -> Result<Vec<serde_json::Value>, String> {
+    let reg = acp::registro().await?;
     let cat = estado.catalogo.lock().unwrap().clone();
-    let p = cat.provedores.iter().find(|p| p.id == provedor).ok_or("Provedor não encontrado.")?;
-    llm::abrir_login(p)
+    let ja: Vec<String> = cat.provedores.iter().filter_map(|p| p.acp.as_ref().map(|a| a.registro.clone())).collect();
+    Ok(reg["agents"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|a| a["distribution"]["npx"].is_object() || a["distribution"]["binary"]["windows-x86_64"].is_object())
+        .map(|a| {
+            json!({
+                "id": a["id"], "nome": a["name"], "descricao": a["description"], "versao": a["version"],
+                "adicionado": a["id"].as_str().is_some_and(|i| ja.iter().any(|x| x == i)),
+                "precisaNode": !a["distribution"]["binary"]["windows-x86_64"].is_object(),
+            })
+        })
+        .collect())
+}
+
+#[tauri::command]
+fn adicionar_acp(estado: State<Estado>, id: String, nome: String) -> Result<(), String> {
+    let mut cat = estado.catalogo.lock().unwrap().clone();
+    let p = presets::agente_acp(&id, &nome);
+    if !cat.provedores.iter().any(|x| x.id == p.id) {
+        cat.provedores.push(p);
+    }
+    store::save_json(&arquivo_catalogo(), &cat)?;
+    *estado.catalogo.lock().unwrap() = cat;
+    Ok(())
+}
+
+/// Provedor próprio com API compatível com a da OpenAI (vLLM, LM Studio, Together, um servidor da empresa…).
+#[tauri::command]
+async fn adicionar_provedor_custom(estado: State<'_, Estado>, nome: String, url: String, chave: String) -> Result<usize, String> {
+    let nome = nome.trim().to_string();
+    let url = url.trim().trim_end_matches('/').to_string();
+    if nome.is_empty() || !(url.starts_with("http://") || url.starts_with("https://")) {
+        return Err("Dê um nome e um endereço que comece com http:// ou https://.".into());
+    }
+    let slug: String = nome.to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+    let id = format!("custom-{}", slug.trim_matches('-'));
+    let p = Provedor {
+        id: id.clone(),
+        nome: nome.clone(),
+        tipo: TipoProvedor::Openai,
+        url_base: url,
+        env_chave: String::new(),
+        precisa_chave: !chave.trim().is_empty(),
+        local: false,
+        cli: None,
+        site_chave: String::new(),
+        acp: None,
+    };
+    if p.precisa_chave {
+        secrets::salvar(&id, chave.trim())?;
+    }
+    let lista = llm::listar_modelos(&p).await.unwrap_or_default();
+    let mut cat = estado.catalogo.lock().unwrap().clone();
+    cat.provedores.retain(|x| x.id != id);
+    cat.modelos.retain(|m| m.provedor != id);
+    for m in &lista {
+        cat.modelos.push(Modelo {
+            provedor: id.clone(),
+            nivel: presets::nivel_pelo_nome(m),
+            modelo: m.clone(),
+            nome: String::new(),
+            preco_entrada: 0.0,
+            preco_saida: 0.0,
+            preco_cache: 0.0,
+            ativo: true,
+        });
+    }
+    cat.provedores.push(p);
+    store::save_json(&arquivo_catalogo(), &cat)?;
+    *estado.catalogo.lock().unwrap() = cat;
+    Ok(lista.len())
+}
+
+fn removivel(id: &str) -> bool {
+    id.starts_with("custom-") || (id.starts_with("acp-") && !presets::AGENTES_ACP.iter().any(|(r, _)| format!("acp-{r}") == id))
+}
+
+/// Tira do Hub um agente do registro ou um provedor próprio (os de fábrica ficam).
+#[tauri::command]
+fn remover_provedor(estado: State<Estado>, id: String) -> Result<(), String> {
+    if !removivel(&id) {
+        return Err("Só dá para remover provedores próprios e agentes adicionados do registro.".into());
+    }
+    let mut cat = estado.catalogo.lock().unwrap().clone();
+    cat.provedores.retain(|p| p.id != id);
+    cat.modelos.retain(|m| m.provedor != id);
+    let _ = secrets::apagar(&id);
+    store::save_json(&arquivo_catalogo(), &cat)?;
+    *estado.catalogo.lock().unwrap() = cat;
+    Ok(())
+}
+
+#[tauri::command]
+async fn login_cli(estado: State<'_, Estado>, provedor: String) -> Result<String, String> {
+    let p = provedor_de(&estado, &provedor)?;
+    if p.tipo == TipoProvedor::Acp {
+        return acp::entrar(&p).await;
+    }
+    llm::abrir_login(&p).map(|_| "Abri uma janela para você entrar na conta.".into())
 }
 
 #[tauri::command]
@@ -476,6 +632,11 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             estado_geral,
             instalar_cli,
+            verificar_acp,
+            registro_acp,
+            adicionar_acp,
+            adicionar_provedor_custom,
+            remover_provedor,
             salvar_ajustes,
             criar_projeto,
             remover_projeto,

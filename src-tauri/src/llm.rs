@@ -42,6 +42,7 @@ fn cliente() -> Result<reqwest::Client, String> {
 pub async fn chamar(provedor: &Provedor, modelo: &str, pedido: &Pedido<'_>) -> Result<Resposta, String> {
     match provedor.tipo {
         TipoProvedor::Cli => chamar_cli(provedor, modelo, pedido).await,
+        TipoProvedor::Acp => crate::acp::chamar(provedor, modelo, pedido).await,
         _ => {
             let chave = if provedor.precisa_chave {
                 secrets::ler(&provedor.id, &provedor.env_chave)
@@ -216,7 +217,7 @@ pub async fn listar_modelos(p: &Provedor) -> Result<Vec<String>, String> {
             }
             ler_json(r.send().await.map_err(|e| e.to_string())?, &p.nome).await?
         }
-        TipoProvedor::Cli => return Err("Os modelos de CLI são definidos no catálogo.".into()),
+        TipoProvedor::Cli | TipoProvedor::Acp => return Err("Os modelos desta IA vêm da própria conta: use Atualizar modelos.".into()),
     };
     let lista = v["data"].as_array().or_else(|| v["models"].as_array()).cloned().unwrap_or_default();
     let mut ids: Vec<String> = lista
@@ -247,7 +248,8 @@ pub fn localizar_cli(comando: &str) -> Option<PathBuf> {
         dirs.push(PathBuf::from(local).join(comando).join("bin"));
     }
     dirs.push(home.join(format!(".{comando}")).join("bin"));
-    for d in dirs {
+    // Nunca usa as cópias que outros apps baixaram para si (ex.: OpenBot): só o que o usuário instalou.
+    for d in dirs.into_iter().filter(|d| !d.to_string_lossy().to_lowercase().contains("openbot")) {
         for e in exts {
             let c = d.join(format!("{comando}{e}"));
             if c.is_file() {
@@ -255,27 +257,7 @@ pub fn localizar_cli(comando: &str) -> Option<PathBuf> {
             }
         }
     }
-    runtime_openbot(comando)
-}
-
-/// Último recurso: CLIs que o OpenBot já baixou (%APPDATA%/OpenBot/provider-runtimes/<nome>/<plataforma>/<versão>/bin).
-fn runtime_openbot(comando: &str) -> Option<PathBuf> {
-    let (pasta, exe) = match comando {
-        "agy" => ("antigravity", "antigravity"),
-        "opencode" => ("opencode", "opencode"),
-        "claude" => ("claude", "claude"),
-        _ => return None,
-    };
-    let base = PathBuf::from(std::env::var_os("APPDATA")?).join("OpenBot").join("provider-runtimes").join(pasta);
-    let mut achados: Vec<PathBuf> = std::fs::read_dir(&base)
-        .ok()?
-        .flatten()
-        .flat_map(|plat| std::fs::read_dir(plat.path()).into_iter().flatten().flatten())
-        .map(|v| v.path().join("bin").join(if cfg!(windows) { format!("{exe}.exe") } else { exe.to_string() }))
-        .filter(|c| c.is_file())
-        .collect();
-    achados.sort();
-    achados.pop()
+    None
 }
 
 pub fn expandir_home(caminho: &str) -> PathBuf {

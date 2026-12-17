@@ -138,6 +138,16 @@ pub enum TipoProvedor {
     Gemini,
     /// CLI com login por conta/assinatura.
     Cli,
+    /// Agente do registro ACP (Agent Client Protocol), instalado pelo próprio Hub.
+    Acp,
+}
+
+/// Agente do registro ACP: o Hub baixa a versão atual do registro oficial ao instalar.
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct AcpSpec {
+    /// Id do agente no registro (ex.: "codex-acp", "cursor").
+    pub registro: String,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -181,6 +191,8 @@ pub struct Provedor {
     pub cli: Option<CliSpec>,
     #[serde(default)]
     pub site_chave: String,
+    #[serde(default)]
+    pub acp: Option<AcpSpec>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]

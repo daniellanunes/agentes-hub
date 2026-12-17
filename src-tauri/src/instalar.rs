@@ -27,13 +27,19 @@ pub fn abrir_instalacao(p: &Provedor) -> Result<(), String> {
     if precisa_npm && llm::localizar_cli("npm").is_none() {
         return Err("Para instalar este programa é preciso o Node.js. Baixe em nodejs.org, instale e tente de novo.".into());
     }
-    let titulo = format!("Instalando {}", p.nome);
     let completo = format!(
-        "$Host.UI.RawUI.WindowTitle = '{}'; Write-Host 'Instalando {} com o instalador oficial...' -ForegroundColor Cyan; Write-Host '> {}'; {}; Write-Host ''; Write-Host 'Terminou. Volte ao Agentes Hub e clique em Entrar na conta. Pode fechar esta janela.' -ForegroundColor Green",
-        titulo.replace('\'', "''"),
-        p.nome.replace('\'', "''"),
+        "Write-Host '> {}'; {}; Write-Host ''; Write-Host 'Terminou. Volte ao Agentes Hub e clique em Entrar na conta. Pode fechar esta janela.' -ForegroundColor Green",
         script.replace('\'', "''"),
         script
+    );
+    abrir_powershell(&p.nome, &completo)
+}
+
+/// Abre o PowerShell numa janela própria rodando o script; a janela fica aberta no fim.
+pub fn abrir_powershell(nome: &str, script: &str) -> Result<(), String> {
+    let completo = format!(
+        "$Host.UI.RawUI.WindowTitle = 'Instalando {n}'; Write-Host 'Instalando {n} com o instalador oficial...' -ForegroundColor Cyan; {script}",
+        n = nome.replace('\'', "''")
     );
     let mut cmd = std::process::Command::new("powershell");
     cmd.args(["-NoLogo", "-NoExit", "-ExecutionPolicy", "Bypass", "-Command", &completo]);

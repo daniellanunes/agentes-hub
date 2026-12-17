@@ -15,7 +15,7 @@ interface Ajustes { preferirAssinatura: boolean; usarLocal: boolean; orcamentoMe
 interface ModeloProjeto { id: string; nome: string; descricao: string; agentes: string[]; }
 interface Geral { ajustes: Ajustes; projetos: Projeto[]; gastoMes: number; modelosProjeto: ModeloProjeto[]; presets: Agente[]; pastaDados: string; }
 interface Provedor { id: string; nome: string; tipo: string; urlBase: string; envChave: string; precisaChave: boolean; local: boolean; siteChave: string; cli: { comando?: string } | null; }
-interface StatusProvedor { provedor: Provedor; disponivel: boolean; motivo: string; temChaveSalva: boolean; cliInstalado: boolean; cliDoOpenbot?: boolean; comandoInstalacao?: string | null; }
+interface StatusProvedor { provedor: Provedor; disponivel: boolean; motivo: string; temChaveSalva: boolean; cliInstalado: boolean; comandoInstalacao?: string | null; removivel?: boolean; }
 interface Modelo { provedor: string; modelo: string; nome?: string; nivel: Nivel; precoEntrada: number; precoSaida: number; precoCache: number; ativo: boolean; }
 interface Catalogo { versao: number; provedores: Provedor[]; modelos: Modelo[]; }
 interface Rota { provedorId: string; provedorNome: string; modelo: string; nivel: Nivel; via: string; estimativaUsd: number; }
@@ -392,6 +392,20 @@ function vistaAjustes() {
 
 /** CLIs de modelos grátis também entram como "assinatura" no back-end; aqui dizemos o que é. */
 const textoVia = (prov: string, via: string) => (via === "assinatura" && /gr[aá]tis/i.test(nomeProv(prov)) ? "grátis" : via);
+interface ItemRegistro { id: string; nome: string; descricao: string; versao: string; adicionado: boolean; precisaNode: boolean; }
+let registroAcp: ItemRegistro[] | null = null;
+function desenharRegistro() {
+  const alvo = document.getElementById("lista-registro");
+  if (!alvo || !registroAcp) return;
+  const q = (document.getElementById("reg-busca") as HTMLInputElement | null)?.value.trim().toLowerCase() ?? "";
+  const itens = registroAcp.filter((a) => !q || `${a.nome} ${a.descricao}`.toLowerCase().includes(q));
+  alvo.innerHTML = itens.map((a) => `<div class="item-registro"><div><b>${esc(a.nome)}</b> <span class="pequeno suave">${esc(a.versao)}${a.precisaNode ? " · precisa do Node.js" : ""}</span><div class="pequeno suave">${esc(a.descricao)}</div></div>${a.adicionado ? `<span class="pequeno suave">já está no Hub</span>` : `<button class="mini sec" data-acao="registro-adicionar" data-id="${esc(a.id)}" data-nome="${esc(a.nome)}">Adicionar</button>`}</div>`).join("") || `<p class="pequeno suave">Nada encontrado.</p>`;
+}
+document.addEventListener("input", (e) => { if ((e.target as HTMLElement).id === "reg-busca") desenharRegistro(); });
+interface VerificacaoAcp { pronto: boolean; login?: boolean; modelos?: number; esforcos?: string[]; motivo?: string; }
+const verificarAcp = (id: string) => chamar<VerificacaoAcp>("verificar_acp", { provedor: id }).catch((e) => { aviso(String(e), "erro"); return null; });
+const tipoDe = (id: string) => provedoresIa.find((x) => x.provedor.id === id)?.provedor.tipo;
+
 /** IAs sendo instaladas ou esperando login; o Hub confere de tempos em tempos até ficarem prontas. */
 const acompanhando = new Map<string, "instalar" | "login">();
 function acompanhar(id: string, etapa: "instalar" | "login") {
@@ -400,13 +414,19 @@ function acompanhar(id: string, etapa: "instalar" | "login") {
   const fim = Date.now() + 15 * 60_000;
   const conferir = async () => {
     if (acompanhando.get(id) !== etapa) return;
+    // Agente ACP: o login só se confirma abrindo uma sessão com ele.
+    if (etapa === "login" && tipoDe(id) === "acp") await verificarAcp(id);
     const lista = await chamar<StatusProvedor[]>("status_provedores").catch(() => [] as StatusProvedor[]);
     const s = lista.find((x) => x.provedor.id === id);
-    const pronto = etapa === "instalar" ? s?.cliInstalado && !s.cliDoOpenbot : s?.disponivel;
+    const pronto = etapa === "instalar" ? s?.cliInstalado : s?.disponivel;
     if (s && pronto) {
       acompanhando.delete(id);
       provedoresIa = lista;
-      if (etapa === "instalar" && !s.disponivel) aviso(`${s.provedor.nome}: instalado. Agora clique em Entrar na conta.`, "ok");
+      if (etapa === "instalar" && s.provedor.tipo === "acp") {
+        const r = await verificarAcp(id);
+        aviso(r?.pronto ? `${s.provedor.nome}: instalado e pronto, ${r.modelos} modelo(s).` : `${s.provedor.nome}: instalado. Agora clique em Entrar na conta.`, "ok");
+        provedoresIa = await chamar<StatusProvedor[]>("status_provedores");
+      } else if (etapa === "instalar" && !s.disponivel) aviso(`${s.provedor.nome}: instalado. Agora clique em Entrar na conta.`, "ok");
       else aviso(`${s.provedor.nome}: pronto para usar.`, "ok");
       if (s.disponivel) carregarConsumo();
       renderLateral();
@@ -419,13 +439,16 @@ function acompanhar(id: string, etapa: "instalar" | "login") {
       if (vista === "provedores") render();
       return;
     }
-    setTimeout(conferir, 3000);
+    setTimeout(conferir, etapa === "login" && tipoDe(id) === "acp" ? 8000 : 3000);
   };
   setTimeout(conferir, 3000);
 }
 const abasAjustes = () => `<div class="abas" role="tablist" aria-label="Ajustes">${([["provedores", "IAs e contas"], ["ajustes", "Aparência e gastos"]] as const)
   .map(([v, n]) => `<button role="tab" aria-selected="${vista === v}" class="${vista === v ? "ativo" : ""}" data-vista="${v}">${n}</button>`).join("")}</div>`;
-const grupoIa = (s: StatusProvedor) => (s.provedor.id === "opencode" || s.provedor.local ? "gratis" : s.provedor.tipo === "cli" ? "conta" : "api");
+/** IAs que entram pela conta (programa instalado), e não por chave de API. */
+const eConta = (p: Provedor) => p.tipo === "cli" || p.tipo === "acp";
+const grupoIa = (s: StatusProvedor) =>
+  s.provedor.id === "opencode" || s.provedor.local ? "gratis" : s.provedor.tipo === "acp" ? "agentes" : s.provedor.tipo === "cli" ? "conta" : "api";
 async function vistaProvedores() {
   const lista = await chamar<StatusProvedor[]>("status_provedores");
   provedoresIa = lista;
@@ -435,21 +458,19 @@ async function vistaProvedores() {
     const n = catalogo!.modelos.filter((m) => m.ativo && m.provedor === p.id).length;
     const estado = s.disponivel ? `<span class="status ok">pronto${n ? ` · ${n} modelos` : ""}</span>` : `<span class="status parcial">${esc(s.motivo)}</span>`;
     let acao = "";
-    if (p.tipo === "cli") {
+    if (eConta(p)) {
       const esperando = acompanhando.get(p.id);
       if (esperando) {
         acao = `<span class="pequeno espera"><span class="giro" aria-hidden="true"></span>${esperando === "instalar" ? "Instalando… termine na janela do PowerShell" : "Esperando o login… termine na janela que abriu"}</span>`;
       } else if (!s.cliInstalado) {
         acao = s.comandoInstalacao
-          ? `<button class="mini" data-acao="instalar" data-id="${p.id}">Instalar</button><span class="pequeno suave">Roda o instalador oficial: <code>${esc(s.comandoInstalacao)}</code></span>`
+          ? `<button class="mini" data-acao="instalar" data-id="${p.id}">Instalar</button><span class="pequeno suave">${p.tipo === "acp" ? "Baixa a versão oficial do registro ACP" : `Roda o instalador oficial: <code>${esc(s.comandoInstalacao)}</code>`}</span>`
           : `<span class="pequeno suave">Instale o programa <code>${esc(p.cli?.comando)}</code> para usar esta conta.</span>`;
       } else if (p.id === "opencode") {
         acao = `<span class="pequeno suave">Não precisa de login.</span>`;
       } else {
         acao = `<button class="mini ${s.disponivel ? "sec" : ""}" data-acao="login" data-id="${p.id}">${s.disponivel ? "Trocar de conta" : "Entrar na conta"}</button>`;
-      }
-      if (!esperando && s.cliDoOpenbot && s.comandoInstalacao) {
-        acao += `<span class="pequeno suave">Usando o programa que veio com o OpenBot.</span><button class="mini sec" data-acao="instalar" data-id="${p.id}">Instalar o oficial</button>`;
+        if (p.tipo === "acp") acao += `<button class="mini sec" data-acao="verificar" data-id="${p.id}">${s.disponivel ? "Atualizar modelos" : "Já entrei, conferir"}</button>`;
       }
     } else if (p.precisaChave) {
       acao = `<input type="password" id="chave-${p.id}" aria-label="Chave de ${esc(p.nome)}" placeholder="${s.temChaveSalva ? "Chave salva: cole outra para trocar" : `Cole a chave${p.envChave ? ` (ou defina ${p.envChave})` : ""}`}">
@@ -459,9 +480,10 @@ async function vistaProvedores() {
     } else if (p.local) {
       acao = `<span class="pequeno suave">Abra o Ollama e baixe um modelo, ex.: <code>ollama pull qwen2.5:1.5b</code></span>`;
     }
-    const busca = p.tipo !== "cli" ? `<button class="mini sec" data-acao="buscar-modelos" data-id="${p.id}">Ver modelos</button>` : "";
+    const busca = (eConta(p) ? "" : `<button class="mini sec" data-acao="buscar-modelos" data-id="${p.id}">Ver modelos</button>`) +
+      (s.removivel ? `<button class="mini perigo" data-acao="remover-provedor" data-id="${p.id}">Remover</button>` : "");
     const uso = grupoIa(s) === "conta" && s.disponivel ? `<div class="uso-papel" id="uso-${p.id}">${htmlUsoPapel(p.id)}</div>` : "";
-    return `<div class="prov"><div><div class="nome">${esc(p.nome)}</div><div class="estado">${estado}</div></div><div class="tipo">${grupoIa(s) === "conta" ? "Conta" : grupoIa(s) === "gratis" ? "Grátis" : "API"}</div><div class="acao">${acao}</div><div>${busca}</div>${uso}</div>`;
+    return `<div class="prov"><div><div class="nome">${esc(p.nome)}</div><div class="estado">${estado}</div></div><div class="tipo">${({ conta: "Conta", agentes: "Agente", gratis: "Grátis", api: "API" } as Record<string, string>)[grupoIa(s)]}</div><div class="acao">${acao}</div><div>${busca}</div>${uso}</div>`;
   };
   const visiveis = lista.filter((s) => s.provedor.id !== "gemini-cli" || s.disponivel);
   const secao = (g: string, titulo: string, texto: string) => {
@@ -481,8 +503,14 @@ async function vistaProvedores() {
   return `${cabeca("Ajustes", "Conecte pelo menos uma IA. Contas e modelos grátis não cobram por tarefa; chaves de API cobram por uso.",
       `<button class="sec" data-acao="atualizar-modelos">Atualizar modelos</button><button class="sec" data-acao="atualizar-consumo">Atualizar consumo</button>`)}${abasAjustes()}
     ${secao("conta", "Contas que você já paga", "Entre uma vez na conta: o Hub usa o limite do seu plano. Aqui você vê quanto ainda resta e quando reinicia.")}
+    ${secao("agentes", "Agentes de programação", "ChatGPT, Copilot, Cursor, Grok, Kimi e outros: cada um usa a própria conta. Instale, entre na conta e o Hub traz todos os modelos e níveis de esforço dele. Os agentes vêm do registro oficial ACP e ficam numa pasta do próprio Hub.")}
     ${secao("gratis", "Grátis", "Modelos gratuitos do OpenCode e modelos locais do Ollama. Bons para tarefas simples ou como reserva.")}
     ${secao("api", "Chaves de API (pago por uso)", "Opcional. Cada tarefa paga mostra o custo no histórico, e você pode pôr um limite por mês em Ajustes.")}
+    <section class="grupo-ias"><h2>Mais agentes do registro ACP</h2><p>O registro oficial tem dezenas de agentes (Amp, Goose, Junie, Qoder, Kilo…). Adicione os que quiser e instale como os outros.</p>
+      <div class="linha" style="max-width:640px"><input id="reg-busca" placeholder="Buscar no registro" aria-label="Buscar no registro"><button class="sec fixo" data-acao="ver-registro">Ver agentes</button></div>
+      <div id="lista-registro" class="lista-registro"></div></section>
+    <section class="grupo-ias"><h2>Provedor personalizado</h2><p>Seu próprio endereço de modelos, com API compatível com a da OpenAI (LM Studio, vLLM, um servidor da empresa…).</p>
+      <div class="linha" style="max-width:900px"><input id="cu-nome" placeholder="Nome" aria-label="Nome do provedor"><input id="cu-url" placeholder="https://servidor/v1" aria-label="Endereço da API"><input id="cu-chave" type="password" placeholder="Chave (se precisar)" aria-label="Chave"><button class="fixo" data-acao="custom-adicionar">Adicionar</button></div></section>
     <details class="avancado" id="det-catalogo"><summary>Catálogo de modelos e preços (avançado)</summary>
     <p class="pequeno suave" style="margin-top:10px">Preço em US$ por milhão de tokens: estimativas, confira no site de cada provedor. Modelos de conta, grátis e locais custam zero.</p>
     <table class="catalogo"><thead><tr><th>Ativo</th><th></th><th>IA</th><th>Nome</th><th>Id do modelo</th><th>Nível</th><th>Entrada</th><th>Saída</th><th>Cache</th><th></th></tr></thead><tbody>${modelos}</tbody></table>
@@ -647,7 +675,7 @@ function htmlPop() {
       const pago = m.precoEntrada || m.precoSaida;
       return `<li><button type="button" role="option" aria-selected="${escolhidos.includes(id)}" data-pop-modelo="${esc(id)}" ${st.disponivel ? "" : "disabled"}>
         <i class="marca-sel"></i><span class="nome" title="${esc(m.modelo)}">${esc(m.nome || m.modelo)}</span>${id === pref ? '<span class="etq">predefinido</span>' : "<span></span>"}
-        <i class="chip ${m.nivel}" title="${NIVEIS[m.nivel]}"></i><span class="preco" title="US$ por milhão de tokens: entrada / saída">${pago ? `US$ ${preco(m.precoEntrada)} / ${preco(m.precoSaida)}` : st.provedor.tipo === "cli" && st.provedor.id !== "opencode" ? "no plano" : "grátis"}</span></button></li>`;
+        <i class="chip ${m.nivel}" title="${NIVEIS[m.nivel]}"></i><span class="preco" title="US$ por milhão de tokens: entrada / saída">${pago ? `US$ ${preco(m.precoEntrada)} / ${preco(m.precoSaida)}` : eConta(st.provedor) && st.provedor.id !== "opencode" ? "no plano" : "grátis"}</span></button></li>`;
     }).join("");
     corpo = `<header><b>${esc(st.provedor.nome)}</b><span class="pequeno ${st.disponivel ? "suave" : "erro-txt"}">${st.disponivel ? `pronto · ${esc(st.motivo)}` : `indisponível: ${esc(st.motivo)}. Conecte em Ajustes › IAs e contas.`}</span></header>
       <input class="pop-busca" data-pop-busca placeholder="Pesquisar modelos" value="${esc(s.busca)}" aria-label="Pesquisar modelos">
@@ -831,9 +859,38 @@ const acoes: Record<string, (el: HTMLElement) => Promise<void> | void> = {
   },
   login: async (el) => {
     const id = el.dataset.id!;
-    await chamar("login_cli", { provedor: id });
-    aviso("Abri uma janela para você entrar na conta. Quando terminar, o Hub percebe sozinho.");
+    const msg = await chamar<string>("login_cli", { provedor: id });
+    aviso(`${msg ?? "Abri uma janela para você entrar na conta."} Quando terminar, o Hub percebe sozinho.`);
     acompanhar(id, "login");
+  },
+  verificar: async (el) => {
+    const id = el.dataset.id!;
+    el.setAttribute("disabled", "");
+    const r = await verificarAcp(id);
+    if (r?.pronto) aviso(`${nomeProv(id)}: pronto, ${r.modelos} modelo(s)${r.esforcos?.length ? ` e ${r.esforcos.length} níveis de esforço` : ""}.`, "ok");
+    else if (r?.login) aviso(`${nomeProv(id)}: falta entrar na conta.`, "erro");
+    render();
+  },
+  "ver-registro": async () => {
+    registroAcp = await chamar<ItemRegistro[]>("registro_acp");
+    desenharRegistro();
+  },
+  "registro-adicionar": async (el) => {
+    await chamar("adicionar_acp", { id: el.dataset.id, nome: el.dataset.nome });
+    aviso(`${el.dataset.nome} adicionado em Agentes de programação. Agora é só instalar.`, "ok");
+    registroAcp = registroAcp?.map((a) => (a.id === el.dataset.id ? { ...a, adicionado: true } : a)) ?? null;
+    render();
+  },
+  "custom-adicionar": async () => {
+    const nome = $<HTMLInputElement>("#cu-nome").value, url = $<HTMLInputElement>("#cu-url").value, chave = $<HTMLInputElement>("#cu-chave").value;
+    const n = await chamar<number>("adicionar_provedor_custom", { nome, url, chave });
+    aviso(n ? `${nome}: ${n} modelos encontrados e adicionados.` : `${nome} adicionado. Não achei a lista de modelos: adicione no catálogo.`, n ? "ok" : "");
+    render();
+  },
+  "remover-provedor": async (el) => {
+    if (!confirm(`Tirar ${nomeProv(el.dataset.id!)} do Hub?`)) return;
+    await chamar("remover_provedor", { id: el.dataset.id });
+    render();
   },
   "salvar-chave": async (el) => {
     const id = el.dataset.id!;

@@ -16,6 +16,20 @@ npm run tauri build    # instalador (NSIS) em src-tauri/target/release/bundle
 
 Testes do back-end: `cd src-tauri; cargo test`. Para o teste real com o Ollama: `cargo test -- --ignored e2e_ollama`.
 
+## IAs: o que cada pessoa precisa instalar
+
+O Hub não traz as IAs dentro dele e não depende de nenhum outro app (nem do OpenBot).
+Em **Ajustes › IAs e contas**, cada IA sem programa tem o botão **Instalar**, que roda o instalador oficial, e depois **Entrar na conta**.
+
+| IA | Instalador oficial | Login |
+|---|---|---|
+| Claude | `irm https://claude.ai/install.ps1 \| iex` | conta Claude |
+| Gemini (Antigravity CLI) | `irm https://antigravity.google/cli/install.ps1 \| iex` | conta Google |
+| OpenCode (modelos grátis) | `npm install -g opencode-ai` (precisa do Node.js) | nenhum |
+| Codex | `npm install -g @openai/codex` (precisa do Node.js) | conta ChatGPT |
+| APIs pagas | nada | chave colada em Ajustes |
+| Ollama | ollama.com/download | nenhum |
+
 ## Conceitos
 
 | Conceito | Onde fica |

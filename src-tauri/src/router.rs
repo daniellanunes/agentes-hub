@@ -99,6 +99,15 @@ pub fn nivel_da_tarefa(agente: &Agente, tarefa: &str, anexos_chars: usize) -> Ni
 
 pub fn disponivel(p: &Provedor, ajustes: &Ajustes) -> Result<String, String> {
     match p.tipo {
+        TipoProvedor::Acp => {
+            if crate::acp::instalado(p).is_none() {
+                return Err("não instalado".into());
+            }
+            if !crate::acp::verificado(p) {
+                return Err("falta entrar na conta".into());
+            }
+            Ok("assinatura".into())
+        }
         TipoProvedor::Cli => {
             let spec = p.cli.as_ref().ok_or("sem configuração")?;
             if llm::localizar_cli(&spec.comando).is_none() {

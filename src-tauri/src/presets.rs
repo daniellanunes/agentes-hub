@@ -270,8 +270,40 @@ fn api(id: &str, nome: &str, tipo: TipoProvedor, url: &str, env: &str, site: &st
         local: false,
         cli: None,
         site_chave: site.into(),
+        acp: None,
     }
 }
+
+/// Agente do registro ACP; o id no Hub é "acp-<id do registro>".
+pub fn agente_acp(registro: &str, nome: &str) -> Provedor {
+    Provedor {
+        id: format!("acp-{registro}"),
+        nome: nome.into(),
+        tipo: TipoProvedor::Acp,
+        url_base: String::new(),
+        env_chave: String::new(),
+        precisa_chave: false,
+        local: false,
+        cli: None,
+        site_chave: String::new(),
+        acp: Some(AcpSpec { registro: registro.into() }),
+    }
+}
+
+/// Agentes do registro ACP que já vêm na lista (os outros dá para adicionar pelo registro).
+pub const AGENTES_ACP: &[(&str, &str)] = &[
+    ("codex-acp", "ChatGPT (conta ChatGPT · Codex)"),
+    ("github-copilot-cli", "GitHub Copilot"),
+    ("cursor", "Cursor"),
+    ("grok-build", "Grok (conta xAI)"),
+    ("kimi-code", "Kimi Code"),
+    ("devin", "Devin"),
+    ("cline", "Cline"),
+    ("mistral-vibe", "Mistral Vibe"),
+    ("qwen-code", "Qwen Code"),
+    ("pi-acp", "Pi"),
+    ("muse-code", "Muse"),
+];
 
 fn cli(id: &str, nome: &str, spec: CliSpec) -> Provedor {
     Provedor {
@@ -284,6 +316,7 @@ fn cli(id: &str, nome: &str, spec: CliSpec) -> Provedor {
         local: false,
         cli: Some(spec),
         site_chave: String::new(),
+        acp: None,
     }
 }
 
@@ -322,7 +355,7 @@ fn spec(comando: &str, args: &[&str], saida: &str, login: &[&str], cred: &[&str]
     }
 }
 
-pub const VERSAO_CATALOGO: u32 = 4;
+pub const VERSAO_CATALOGO: u32 = 5;
 
 /// Nível estimado pelo nome do modelo (para modelos descobertos nas contas).
 pub fn nivel_pelo_nome(id: &str) -> Nivel {
@@ -362,21 +395,11 @@ pub fn catalogo_padrao() -> Catalogo {
     let mut opencode = spec("opencode", &["run", "-m", "opencode/{modelo}", "--format", "json"], "opencode-json", &["auth", "login"], &[]);
     opencode.pasta_isolada = true;
 
-    let provedores = vec![
+    let mut provedores = vec![
         // Contas/assinaturas (CLI). Custo por token = 0: já pago na assinatura.
         cli("claude-cli", "Claude (conta Claude)", claude),
         cli("agy", "Gemini (conta Google · Antigravity)", agy),
         cli("opencode", "OpenCode (modelos grátis)", opencode),
-        cli(
-            "codex-cli",
-            "Codex (conta ChatGPT)",
-            spec("codex", &["exec", "--skip-git-repo-check", "--sandbox", "read-only", "-m", "{modelo}", "--output-last-message", "{saida_arquivo}", "-"], "arquivo", &["login"], &["~/.codex/auth.json"]),
-        ),
-        cli(
-            "gemini-cli",
-            "Gemini CLI (legado)",
-            spec("gemini", &["--skip-trust", "-m", "{modelo}", "--output-format", "json", "-p", ""], "gemini-json", &[], &["~/.gemini/oauth_creds.json"]),
-        ),
         // Chaves de API.
         api("anthropic", "Anthropic (API)", Anthropic, "https://api.anthropic.com", "ANTHROPIC_API_KEY", "https://console.anthropic.com/settings/keys"),
         api("openai", "OpenAI (API)", Openai, "https://api.openai.com/v1", "OPENAI_API_KEY", "https://platform.openai.com/api-keys"),
@@ -386,6 +409,7 @@ pub fn catalogo_padrao() -> Catalogo {
         api("openrouter", "OpenRouter", Openai, "https://openrouter.ai/api/v1", "OPENROUTER_API_KEY", "https://openrouter.ai/keys"),
         api("xai", "xAI (Grok)", Openai, "https://api.x.ai/v1", "XAI_API_KEY", "https://console.x.ai"),
         api("mistral", "Mistral", Openai, "https://api.mistral.ai/v1", "MISTRAL_API_KEY", "https://console.mistral.ai/api-keys"),
+        api("inception", "Inception (Mercury)", Openai, "https://api.inceptionlabs.ai/v1", "INCEPTION_API_KEY", "https://platform.inceptionlabs.ai/dashboard/api-keys"),
         Provedor {
             id: "ollama".into(),
             nome: "Ollama (local, grátis)".into(),
@@ -396,6 +420,7 @@ pub fn catalogo_padrao() -> Catalogo {
             local: true,
             cli: None,
             site_chave: "https://ollama.com/download".into(),
+            acp: None,
         },
     ];
     let modelos = vec![
@@ -435,8 +460,6 @@ pub fn catalogo_padrao() -> Catalogo {
         g("opencode", "muse-ember-1.1-free", "Muse Ember 1.1", Economico),
         g("opencode", "iceman-free", "Iceman", Economico),
         g("opencode", "tidepool-alpha-free", "Tidepool Alpha", Economico),
-        g("codex-cli", "gpt-5-codex", "GPT-5 Codex", Padrao),
-        Modelo { ativo: false, ..g("gemini-cli", "gemini-2.5-pro", "Gemini 2.5 Pro", Premium) },
         m("anthropic", "claude-haiku-5-5", Economico, 1.0, 5.0, 0.1),
         m("anthropic", "claude-sonnet-5-5", Padrao, 3.0, 15.0, 0.3),
         m("anthropic", "claude-opus-5-5", Premium, 5.0, 25.0, 0.5),
@@ -453,5 +476,6 @@ pub fn catalogo_padrao() -> Catalogo {
         m("mistral", "mistral-large-latest", Padrao, 2.0, 6.0, 0.0),
         g("ollama", "qwen2.5:1.5b", "Qwen 2.5 1.5B", Economico),
     ];
+    provedores.extend(AGENTES_ACP.iter().map(|(id, nome)| agente_acp(id, nome)));
     Catalogo { versao: VERSAO_CATALOGO, provedores, modelos }
 }

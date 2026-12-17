@@ -65,12 +65,14 @@ const geral = {
   presets, pastaDados: "C:\\Users\\voce\\AppData\\Roaming\\agentes-hub",
 };
 
-const provedor = (id: string, nome: string, tipo: string, extra: object = {}) => ({ id, nome, tipo, urlBase: "", envChave: "", precisaChave: tipo !== "cli", local: false, siteChave: "", cli: null, ...extra });
+const provedor = (id: string, nome: string, tipo: string, extra: object = {}) => ({ id, nome, tipo, urlBase: "", envChave: "", precisaChave: tipo !== "cli" && tipo !== "acp", local: false, siteChave: "", cli: null, ...extra });
 const status = [
   { provedor: provedor("claude-cli", "Claude (conta Claude)", "cli", { cli: { comando: "claude" } }), disponivel: true, motivo: "assinatura", temChaveSalva: false, cliInstalado: true },
   { provedor: provedor("agy", "Gemini (conta Google · Antigravity)", "cli", { cli: { comando: "agy" } }), disponivel: true, motivo: "assinatura", temChaveSalva: false, cliInstalado: true },
   { provedor: provedor("opencode", "OpenCode (modelos grátis)", "cli", { cli: { comando: "opencode" } }), disponivel: true, motivo: "grátis", temChaveSalva: false, cliInstalado: true },
-  { provedor: provedor("codex-cli", "Codex (conta ChatGPT)", "cli", { cli: { comando: "codex" } }), disponivel: false, motivo: "CLI não instalado", temChaveSalva: false, cliInstalado: false, comandoInstalacao: "npm install -g @openai/codex" },
+  { provedor: provedor("acp-codex-acp", "ChatGPT (conta ChatGPT · Codex)", "acp"), disponivel: false, motivo: "não instalado", temChaveSalva: false, cliInstalado: false, comandoInstalacao: "baixa a versão oficial do registro ACP" },
+  { provedor: provedor("acp-github-copilot-cli", "GitHub Copilot", "acp"), disponivel: true, motivo: "assinatura", temChaveSalva: false, cliInstalado: true, comandoInstalacao: "baixa a versão oficial do registro ACP" },
+  { provedor: provedor("acp-cursor", "Cursor", "acp"), disponivel: false, motivo: "falta entrar na conta", temChaveSalva: false, cliInstalado: true, comandoInstalacao: "baixa a versão oficial do registro ACP" },
   { provedor: provedor("anthropic", "Anthropic (API)", "anthropic", { envChave: "ANTHROPIC_API_KEY", siteChave: "https://console.anthropic.com/settings/keys" }), disponivel: true, motivo: "api", temChaveSalva: true, cliInstalado: false },
   { provedor: provedor("deepseek", "DeepSeek", "openai", { envChave: "DEEPSEEK_API_KEY", siteChave: "https://platform.deepseek.com/api_keys" }), disponivel: true, motivo: "api", temChaveSalva: true, cliInstalado: false },
   { provedor: provedor("groq", "Groq", "openai", { envChave: "GROQ_API_KEY", siteChave: "https://console.groq.com/keys" }), disponivel: false, motivo: "sem chave", temChaveSalva: false, cliInstalado: false },
@@ -113,6 +115,13 @@ export async function invoke<T>(cmd: string, args: Record<string, any> = {}): Pr
     status_provedores: () => status,
     // Simula o instalador e o login terminando alguns segundos depois.
     instalar_cli: () => { const s = status.find((x) => x.provedor.id === args.provedor)!; setTimeout(() => { s.cliInstalado = true; s.motivo = "CLI sem login"; }, 4000); },
+    verificar_acp: () => { const s = status.find((x) => x.provedor.id === args.provedor)!; return s.disponivel ? { pronto: true, modelos: 6, esforcos: ["low", "medium", "high"] } : { pronto: false, login: true }; },
+    registro_acp: () => [
+      { id: "amp-acp", nome: "Amp", descricao: "ACP wrapper for Amp - the frontier coding agent", versao: "0.13.0", adicionado: false, precisaNode: false },
+      { id: "goose", nome: "goose", descricao: "Local, extensible, open source AI agent", versao: "1.63.0", adicionado: false, precisaNode: false },
+      { id: "cursor", nome: "Cursor", descricao: "Cursor agent", versao: "2026.12", adicionado: true, precisaNode: false },
+      { id: "qoder", nome: "Qoder CLI", descricao: "Qoder AI coding agent", versao: "1.1.114", adicionado: false, precisaNode: true },
+    ],
     login_cli: () => { const s = status.find((x) => x.provedor.id === args.provedor)!; setTimeout(() => { s.disponivel = true; s.motivo = "assinatura"; }, 4000); },
     obter_catalogo: () => structuredClone(catalogo),
     atualizar_modelos_contas: () => structuredClone(catalogo),

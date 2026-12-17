@@ -468,3 +468,9 @@ dialog > .corpo { padding: 4px 24px 24px; overflow: auto; }
 .espera { display: inline-flex; align-items: center; gap: 8px; color: var(--acento); font-weight: 600; }
 .giro { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--acento-suave); border-top-color: var(--acento); animation: gira 0.8s linear infinite; flex: none; }
 @media (prefers-reduced-motion: reduce) { .giro { animation-duration: 2.4s; } }
+
+/* Registro ACP */
+.lista-registro { display: grid; gap: 8px; margin-top: 12px; max-height: 420px; overflow-y: auto; }
+.lista-registro:empty { display: none; }
+.item-registro { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 14px; border: 1px solid var(--borda); border-radius: 10px; background: var(--superficie); }
+.item-registro .pequeno.suave { margin-top: 2px; }
