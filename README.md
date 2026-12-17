@@ -12,7 +12,7 @@ Ele escolhe a IA mais econômica que dá conta da tarefa, grava os arquivos entr
 
 O Hub é feito em Tauri 2 + Rust, é leve e **não depende de nenhum outro programa**. Cada IA se instala pelo próprio Hub, com o instalador oficial dela.
 
-> Versão atual: **0.0.4**.
+> Versão atual: **0.0.5**.
 
 ---
 
@@ -36,7 +36,7 @@ O Hub é feito em Tauri 2 + Rust, é leve e **não depende de nenhum outro progr
 
 ## 1. Instalação
 
-1. Baixe o instalador **`Agentes-Hub_0.0.4_x64-setup.exe`** na [página de versões (Releases)](https://github.com/daniellanunes/agentes-hub/releases/latest), em *Assets*.
+1. Baixe o instalador **`Agentes-Hub_0.0.5_x64-setup.exe`** na [página de versões (Releases)](https://github.com/daniellanunes/agentes-hub/releases/latest), em *Assets*.
 2. Dê dois cliques e siga os passos. O Windows pode mostrar o aviso "O Windows protegeu o computador", porque o instalador ainda não é assinado. Nesse caso, clique em **Mais informações › Executar assim mesmo**.
 3. Abra o **Agentes Hub** pelo menu Iniciar.
 
@@ -338,6 +338,6 @@ conteúdo completo
 >>>ARQUIVO
 ```
 
-**Limitações da 0.0.4:**
+**Limitações da 0.0.5:**
 - Os argumentos dos programas de cada IA podem mudar entre versões. Eles ficam no catálogo (`%APPDATA%\agentes-hub\catalogo.json`), e o Hub os atualiza sozinho a cada versão.
 - O instalador não é assinado digitalmente.
