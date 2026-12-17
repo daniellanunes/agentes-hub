@@ -139,7 +139,7 @@ export async function invoke<T>(cmd: string, args: Record<string, any> = {}): Pr
   if (cmd === "executar_tarefa") {
     const p = (args as { pedido: { agenteId: string; executarEtapas: boolean } }).pedido;
     if (p.agenteId !== "orquestrador" || !p.executarEtapas) throw new Error("Prévia no navegador: execute pelo app.");
-    await new Promise((r) => setTimeout(r, 600));
+    await new Promise((r) => setTimeout(r, 6000));
     const base = { ...entregas[0], agenteId: "orquestrador", agenteNome: "Orquestrador", arquivos: [], custoUsd: 0 };
     const etapa = (indice: number, agenteId: string, agenteNome: string, pedido: string, status: string, arquivos: string[], resumo: string, erro: string | null = null) =>
       ({ indice, agenteId, agenteNome, pedido, status, arquivos, resumo, provedor: status === "nao-rodou" ? "" : "claude-cli", modelo: status === "nao-rodou" ? "" : "opus", via: "assinatura", custoUsd: 0, erro, caminhoRelatorio: status === "nao-rodou" ? "" : "C:/relatorio.md" });

@@ -687,6 +687,52 @@ fn ler_relatorio(estado: State<Estado>, caminho: String) -> Result<String, Strin
     std::fs::read_to_string(alvo).map_err(|e| e.to_string())
 }
 
+/// Abre uma pasta ou arquivo com o programa padrão do Windows (Explorer, editor…).
+#[tauri::command]
+fn abrir_caminho(caminho: String) -> Result<(), String> {
+    if !Path::new(&caminho).exists() {
+        return Err(format!("Não encontrei {caminho}."));
+    }
+    tauri_plugin_opener::open_path(&caminho, None::<&str>).map_err(|e| format!("Não consegui abrir {caminho}: {e}"))
+}
+
+fn mostrar_janela(app: &tauri::AppHandle) {
+    use tauri::Manager;
+    if let Some(j) = app.get_webview_window("main") {
+        let _ = j.show();
+        let _ = j.unminimize();
+        let _ = j.set_focus();
+    }
+}
+
+/// Ícone perto do relógio: clique abre a janela; o menu tem Abrir e Sair.
+fn criar_bandeja(app: &tauri::AppHandle) -> tauri::Result<()> {
+    use tauri::menu::{Menu, MenuItem};
+    use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+    let abrir = MenuItem::with_id(app, "abrir", "Abrir Agentes Hub", true, None::<&str>)?;
+    let sair = MenuItem::with_id(app, "sair", "Sair do Agentes Hub", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&abrir, &sair])?;
+    let mut b = TrayIconBuilder::with_id("principal")
+        .tooltip("Agentes Hub: continua rodando aqui")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, ev| match ev.id.as_ref() {
+            "abrir" => mostrar_janela(app),
+            "sair" => app.exit(0),
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, ev| {
+            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = ev {
+                mostrar_janela(tray.app_handle());
+            }
+        });
+    if let Some(icone) = app.default_window_icon() {
+        b = b.icon(icone.clone());
+    }
+    b.build(app)?;
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let estado = Estado {
@@ -694,9 +740,22 @@ pub fn run() {
         catalogo: Mutex::new(carregar_catalogo()),
     };
     tauri::Builder::default()
+        // Abrir o Hub de novo (atalho, menu Iniciar) só traz a janela que já existe.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| mostrar_janela(app)))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .manage(estado)
+        .setup(|app| {
+            criar_bandeja(app.handle())?;
+            Ok(())
+        })
+        .on_window_event(|janela, evento| {
+            // Fechar a janela só esconde: o Hub continua na bandeja e as tarefas seguem rodando.
+            if let tauri::WindowEvent::CloseRequested { api, .. } = evento {
+                api.prevent_close();
+                let _ = janela.hide();
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             estado_geral,
             instalar_cli,
@@ -734,6 +793,7 @@ pub fn run() {
             executar_tarefa,
             listar_entregas,
             ler_relatorio,
+            abrir_caminho,
         ])
         .run(tauri::generate_context!())
         .expect("erro ao iniciar o Agentes Hub");

@@ -2,7 +2,6 @@ import { invoke as invokeTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getVersion } from "@tauri-apps/api/app";
 import { open as escolherPastaTauri } from "@tauri-apps/plugin-dialog";
-import { openPath as openPathTauri } from "@tauri-apps/plugin-opener";
 
 // ---------- Types (mirror the back end) ----------
 type Nivel = "economico" | "padrao" | "premium" | "auto";
@@ -38,7 +37,7 @@ const naTauri = "__TAURI_INTERNALS__" in window;
 let demo: typeof import("./demo") | null = null;
 const invoke = async <T,>(cmd: string, args?: Record<string, unknown>): Promise<T> =>
   naTauri ? invokeTauri<T>(cmd, args) : (demo ??= await import("./demo")).invoke<T>(cmd, args);
-const openPath = (p: string) => (naTauri ? openPathTauri(p) : Promise.resolve(aviso(`Prévia: abriria ${p}`)));
+const openPath = (p: string) => (naTauri ? chamar<void>("abrir_caminho", { caminho: p }) : Promise.resolve(aviso(`Prévia: abriria ${p}`)));
 const escolherPasta = (o: { directory: boolean; multiple: boolean }) => (naTauri ? escolherPastaTauri(o) : Promise.resolve("D:\\Projetos\\novo-projeto"));
 
 // ---------- State ----------
@@ -617,6 +616,53 @@ function htmlPlano() {
 function htmlProgresso() {
   return progresso.map((p, i) => `<li class="${executando && i === progresso.length - 1 ? "atual" : ""}${p.startsWith("Etapa ") ? " linha-etapa" : ""}">${esc(p)}</li>`).join("");
 }
+/* ===== Estimativa de tempo: mediana do que cada agente levou antes ===== */
+let inicioExecucao = 0;
+let inicioEtapa = 0;
+let relogio = 0;
+function mediana(xs: number[]) {
+  if (!xs.length) return 0;
+  const o = [...xs].sort((a, b) => a - b);
+  return o[Math.floor(o.length / 2)];
+}
+function tempoTipico(agenteId?: string) {
+  const base = [...todas, ...listaProjeto].filter((e) => (e.duracaoMs ?? 0) > 0 && e.status !== "falhou");
+  const doAgente = agenteId ? base.filter((e) => e.agenteId === agenteId).map((e) => e.duracaoMs!) : [];
+  return doAgente.length >= 2 ? mediana(doAgente) : mediana(base.map((e) => e.duracaoMs!));
+}
+const agentePorNome = (nome: string) => detalhe?.agentes.find((a) => a.nome === nome.trim());
+const minSeg = (ms: number) => { const t = Math.round(ms / 1000); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`; };
+const aprox = (ms: number) => (ms < 60000 ? `~${Math.max(10, Math.round(ms / 10000) * 10)} s` : `~${Math.round(ms / 60000)} min`);
+
+function textoTempo() {
+  if (!executando || !inicioExecucao) return "";
+  const agora = Date.now();
+  const decorrido = agora - inicioExecucao;
+  const etapa = [...progresso].reverse().map((p) => /^Etapa (\d+) de (\d+) · ([^:]+)/.exec(p)).find(Boolean);
+  let falta = 0;
+  if (etapa) {
+    const [i, n] = [Number(etapa[1]), Number(etapa[2])];
+    const atual = tempoTipico(agentePorNome(etapa[3])?.id);
+    falta = Math.max(0, atual - (agora - inicioEtapa)) + (n - i) * tempoTipico();
+  } else {
+    const quem = [...progresso].reverse().map((p) => /^(.+?) vai cuidar da tarefa/.exec(p)).find(Boolean);
+    const id = quem ? agentePorNome(quem[1])?.id : agenteTarefa !== "auto" ? agenteTarefa : undefined;
+    const tipico = tempoTipico(id);
+    if (!tipico) return `Decorrido ${minSeg(decorrido)} · ainda sem histórico para estimar`;
+    falta = tipico - decorrido;
+    if (falta < 0) return `Decorrido ${minSeg(decorrido)} · já passou do tempo típico (${aprox(tipico)}), deve estar perto`;
+  }
+  return `Decorrido ${minSeg(decorrido)} · faltam ${falta < 10000 ? "poucos segundos" : aprox(falta)}${etapa ? " para o plano todo" : ""}`;
+}
+function ligarRelogio() {
+  clearInterval(relogio);
+  relogio = window.setInterval(() => {
+    if (!executando) return clearInterval(relogio);
+    const el = document.querySelector("#t-tempo");
+    if (el) el.textContent = textoTempo();
+  }, 1000);
+}
+
 /** "Parar" só aparece quando o orquestrador já está executando as etapas do plano. */
 let pararPedido = false;
 function htmlParar() {
@@ -680,7 +726,7 @@ function htmlMensagens() {
   const pendente = executando
     ? `<div class="msg eu"><div class="balao">${esc(pedidoPendente)}</div></div>
       <div class="msg agente">${mascote(agenteTarefa === "auto" ? null : agentePorId(agenteTarefa), 34, "trabalhando")}<div class="corpo-msg">
-        <div class="quem"><b>Trabalhando nisso…</b></div><ol class="progresso" id="t-progresso">${htmlProgresso()}</ol><div id="t-parar">${htmlParar()}</div></div></div>`
+        <div class="quem"><b>Trabalhando nisso…</b><span class="meta" id="t-tempo">${esc(textoTempo())}</span></div><ol class="progresso" id="t-progresso">${htmlProgresso()}</ol><div id="t-parar">${htmlParar()}</div></div></div>`
     : "";
   if (!msgs && !pendente) {
     return `<div class="conversa-vazia">${mascote(null, 64)}<h2>O que o time vai fazer?</h2>
@@ -715,6 +761,9 @@ function vistaTarefa() {
         <label class="ferramenta"><span>Esforço</span><select id="t-esforco">${opcoesEsforco}</select></label>
         <button type="button" class="ferramenta botao" data-acao="alternar-anexos" aria-expanded="${painelAnexos}">${icone("anexo")}<span id="t-qtd">Anexar${anexos.size ? ` (${anexos.size})` : ""}</span></button>
         <button type="button" class="ferramenta botao" data-acao="previa">Ver quem vai fazer</button>
+        <span class="separador" aria-hidden="true"></span>
+        <button type="button" class="ferramenta botao" data-acao="abrir-pasta">${icone("pasta")}Abrir pasta</button>
+        <button type="button" class="ferramenta botao" data-aba="agentes">${icone("ajustes")}Configurar</button>
         <span class="dica">Enter envia · Shift+Enter quebra a linha</span>
       </div>
     </div>`;
@@ -1194,6 +1243,8 @@ const acoes: Record<string, (el: HTMLElement) => Promise<void> | void> = {
     ultimoResultado = null;
     plano = null;
     pedidoPendente = pedido.tarefa.trim();
+    inicioExecucao = inicioEtapa = Date.now();
+    ligarRelogio();
     // Como numa conversa: a caixa fica vazia e o pedido vira mensagem. Se falhar, o texto volta.
     const restaurar = () => {
       const t = document.querySelector<HTMLTextAreaElement>("#t-texto");
@@ -1358,6 +1409,7 @@ function atualizarAgentesDoModelo() {
 if (naTauri) {
   listen<{ projetoId: string; texto: string }>("tarefa-progresso", (ev) => {
     progresso.push(ev.payload.texto);
+    if (ev.payload.texto.startsWith("Etapa ")) inicioEtapa = Date.now();
     const el = document.querySelector("#t-progresso");
     if (el) el.innerHTML = htmlProgresso();
     const parar = document.querySelector("#t-parar");

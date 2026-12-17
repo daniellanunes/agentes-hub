@@ -566,3 +566,5 @@ button.link { height: auto; padding: 2px 0; border: 0; background: none; box-sha
 button.link:hover { background: none; color: var(--acento-texto); text-decoration-color: currentColor; }
 .etapa-msg button.link { margin-top: 6px; }
 .ferramenta > span:first-child { white-space: nowrap; }
+.ferramentas .separador { width: 1px; height: 18px; background: var(--borda); margin: 0 2px; }
+#t-tempo { font-variant-numeric: tabular-nums; }

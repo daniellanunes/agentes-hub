@@ -42,6 +42,12 @@ O Hub é feito em Tauri 2 + Rust, é leve e **não depende de nenhum outro progr
 
 Não precisa instalar mais nada antes. As IAs são instaladas depois, de dentro do Hub, só as que você quiser usar.
 
+**Rodando em segundo plano:** fechar a janela no X não fecha o Hub, só esconde a janela. As tarefas em andamento continuam, e o ícone do Hub fica na bandeja, perto do relógio do Windows:
+- clique no ícone para abrir a janela de novo;
+- para fechar de vez, clique com o botão direito no ícone e escolha **Sair do Agentes Hub**.
+
+Abrir o Hub pelo atalho enquanto ele está na bandeja só traz a janela de volta, sem abrir uma segunda cópia.
+
 ## 2. Primeiro uso: conectar uma IA
 
 O Hub precisa de **pelo menos uma IA conectada**. Abra **Ajustes** (menu lateral) › aba **IAs e contas**.
@@ -116,8 +122,9 @@ Na linha abaixo da caixa ficam as opções do pedido:
   - enviar a lista de arquivos do projeto;
   - executar ou não as etapas do Orquestrador.
 - **Ver quem vai fazer:** mostra, antes de enviar, qual agente e qual IA seriam usados e a estimativa de custo.
+- **Abrir pasta** e **Configurar:** os mesmos botões do topo, repetidos aqui para você não precisar rolar a conversa até em cima.
 
-Enquanto o time trabalha, a resposta mostra o andamento passo a passo. Quando termina, a resposta traz:
+Enquanto o time trabalha, a resposta mostra o andamento passo a passo, o tempo decorrido e quanto falta. A estimativa usa o tempo que cada agente costuma levar nas suas entregas anteriores; num plano em etapas, ela vale para o plano todo. Quando termina, a resposta traz:
 - o resumo do que foi feito;
 - os **arquivos gravados** no projeto (um arquivo que já existia vai antes para o backup);
 - a IA usada, o custo e o tempo.
