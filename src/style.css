@@ -474,3 +474,15 @@ dialog > .corpo { padding: 4px 24px 24px; overflow: auto; }
 .lista-registro:empty { display: none; }
 .item-registro { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 14px; border: 1px solid var(--borda); border-radius: 10px; background: var(--superficie); }
 .item-registro .pequeno.suave { margin-top: 2px; }
+
+/* Etapas do plano do orquestrador */
+.progresso li.linha-etapa { margin-top: 6px; color: var(--texto); font-weight: 600; }
+.etapas-plano { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 10px; }
+.etapa-plano { padding: 12px 14px; border: 1px solid var(--borda); border-radius: 12px; background: var(--superficie); }
+.etapa-plano.falhou { border-color: color-mix(in oklab, var(--erro) 45%, var(--borda)); }
+.etapa-plano.nao-rodou { opacity: .6; }
+.etapa-topo { display: flex; align-items: center; gap: 10px; }
+.etapa-titulo { flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.etapa-plano p { margin: 8px 0 0; }
+.etapa-pedido { color: var(--texto-2); white-space: pre-wrap; }
+.status.nao-rodou { background: var(--superficie-2); color: var(--texto-3); }

@@ -109,6 +109,28 @@ Ao terminar, aparecem:
 
 Pelo botão **Abrir relatório** você vê tudo em detalhe.
 
+### Pedidos grandes: o Orquestrador executa o plano
+
+Quando quem atende é o **Orquestrador** (escolhido por você ou pelo modo Automático), o trabalho acontece em duas partes:
+
+1. O Orquestrador divide o pedido em etapas, no máximo 8, e diz qual agente faz cada uma.
+2. O Hub **executa as etapas em sequência**, chamando cada agente. Cada etapa recebe:
+   - o pedido original;
+   - a descrição da etapa dela;
+   - o que as etapas anteriores entregaram, já com os arquivos que elas gravaram;
+   - os arquivos do projeto citados na etapa.
+
+Enquanto roda, o **Andamento** mostra a etapa atual. O botão **Parar depois desta etapa** interrompe o plano com segurança: a etapa em andamento termina e as seguintes não rodam.
+
+No fim aparece a lista **Etapas do plano**. Para cada etapa ela mostra:
+- o agente, a IA e o custo;
+- o que foi pedido;
+- os arquivos gravados e o relatório.
+
+Se uma etapa falhar, as seguintes não rodam, porque dependem dela, e o motivo aparece na lista.
+
+Para receber **só o plano**, sem executar: em *Opções avançadas*, desligue "Quando o Orquestrador atender, executar as etapas do plano".
+
 ## 5. Time de agentes: editar, criar e remover
 
 Aba **Time de agentes** do projeto. Cada cartão é um agente com o seu mascote. Clique em **Editar** para mudar:
@@ -262,6 +284,5 @@ conteúdo completo
 ```
 
 **Limitações da 0.0.1:**
-- O orquestrador planeja e diz qual agente faz cada etapa, mas ainda não dispara as etapas sozinho.
 - Os argumentos dos programas de cada IA podem mudar entre versões. Eles ficam no catálogo (`%APPDATA%\agentes-hub\catalogo.json`), e o Hub os atualiza sozinho a cada versão.
 - O instalador não é assinado digitalmente.

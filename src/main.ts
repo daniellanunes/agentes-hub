@@ -26,7 +26,8 @@ export interface Entrega {
   resumo: string; status: string; duracaoMs?: number; nivel?: Nivel | null;
   projetoId?: string; projetoNome?: string; caminhoRelatorio?: string;
 }
-interface Resultado { entrega: Entrega; resposta: string; avisos: string[]; erros: string[]; caminhoRelatorio: string; }
+interface ResultadoEtapa { indice: number; agenteId: string; agenteNome: string; pedido: string; status: string; arquivos: string[]; resumo: string; provedor: string; modelo: string; via: string; custoUsd: number; erro: string | null; caminhoRelatorio: string; }
+interface Resultado { entrega: Entrega; resposta: string; avisos: string[]; erros: string[]; caminhoRelatorio: string; etapas?: ResultadoEtapa[]; }
 interface Janela { nome: string; restante: number; reiniciaEm: string | null; }
 interface ConsumoConta { provedor: string; conta?: string | null; plano?: string | null; janelas: Janela[]; nota?: string | null; erro?: string | null; }
 interface Detalhe { projeto: Projeto; agentes: Agente[]; contexto: string; gastoMes: number; }
@@ -83,7 +84,7 @@ const compacto = (v: number) => (v >= 1e6 ? `${(v / 1e6).toLocaleString("pt-BR",
 const NIVEIS: Record<Nivel, string> = { economico: "Econômico", padrao: "Padrão", premium: "Premium", auto: "Auto (por tarefa)" };
 const mesAtual = () => new Date().toISOString().slice(0, 7);
 const nomeMes = () => new Date().toLocaleDateString("pt-BR", { month: "long", year: "numeric" });
-const STATUS: Record<string, string> = { ok: "entregue", parcial: "parcial", falhou: "falhou" };
+const STATUS: Record<string, string> = { ok: "entregue", parcial: "parcial", falhou: "falhou", "nao-rodou": "não rodou" };
 
 function quando(iso: string) {
   const d = new Date(iso);
@@ -546,10 +547,34 @@ function htmlPlano() {
 }
 
 function htmlProgresso() {
-  return progresso.map((p, i) => `<li class="${executando && i === progresso.length - 1 ? "atual" : ""}">${esc(p)}</li>`).join("");
+  return progresso.map((p, i) => `<li class="${executando && i === progresso.length - 1 ? "atual" : ""}${p.startsWith("Etapa ") ? " linha-etapa" : ""}">${esc(p)}</li>`).join("");
+}
+/** "Parar" só aparece quando o orquestrador já está executando as etapas do plano. */
+let pararPedido = false;
+function htmlParar() {
+  if (!executando || !progresso.some((p) => p.startsWith("Etapa "))) return "";
+  return pararPedido
+    ? `<p class="pequeno suave" style="margin:0 16px 12px">Vai parar depois da etapa em andamento.</p>`
+    : `<div style="padding:0 16px 12px"><button class="mini sec" data-acao="parar-plano">Parar depois desta etapa</button></div>`;
+}
+function htmlEtapas(r: Resultado) {
+  const etapas = r.etapas ?? [];
+  if (!etapas.length) return "";
+  const feitas = etapas.filter((e) => e.status === "ok" || e.status === "parcial").length;
+  const total = etapas.reduce((t, e) => t + e.custoUsd, r.entrega.custoUsd);
+  const itens = etapas.map((e) => `<li class="etapa-plano ${esc(e.status)}">
+      <div class="etapa-topo">${mascote(agentePorId(e.agenteId), 30)}<div class="etapa-titulo"><b>${e.indice}. ${esc(e.agenteNome)}</b> <span class="status ${esc(e.status)}">${STATUS[e.status] ?? esc(e.status)}</span>
+        ${e.modelo ? `<span class="pequeno suave">${esc(nomeModelo(e.provedor, e.modelo))} · ${esc(textoVia(e.provedor, e.via))} · ${usd(e.custoUsd)}</span>` : ""}</div>
+        ${e.caminhoRelatorio ? `<button class="mini sec" data-acao="abrir-arquivo" data-caminho="${esc(e.caminhoRelatorio)}">Relatório</button>` : ""}</div>
+      <p class="pequeno etapa-pedido">${esc(e.pedido)}</p>
+      ${e.resumo ? `<p class="pequeno">${esc(e.resumo)}</p>` : ""}
+      ${e.arquivos.length ? `<p class="pequeno"><b>Arquivos:</b> ${e.arquivos.map((a) => `<code>${esc(a)}</code>`).join(" ")}</p>` : ""}
+      ${e.erro ? `<div class="avisos">${esc(e.erro)}</div>` : ""}</li>`).join("");
+  return `<h2 style="margin-top:22px">Etapas do plano <span class="pequeno suave">${feitas} de ${etapas.length} entregues · total ${usd(total)}</span></h2><ol class="etapas-plano">${itens}</ol>`;
 }
 
 let agenteTarefa = "auto";
+let executarEtapas = true;
 function cartoesAgente(agentes: Agente[]) {
   const auto = `<button type="button" class="cartao-agente" role="radio" aria-checked="${agenteTarefa === "auto"}" data-escolher-agente="auto">${mascote(null, 36)}<b>Automático</b><small>escolhe pelo assunto</small></button>`;
   return auto + agentes.filter((a) => a.ativo).map((a) => `<button type="button" class="cartao-agente" role="radio" aria-checked="${agenteTarefa === a.id}" data-escolher-agente="${a.id}" title="${esc(a.descricao)}">
@@ -567,7 +592,8 @@ function vistaTarefa() {
       <div><span class="status ${esc(r.entrega.status)}" style="margin-right:10px">${STATUS[r.entrega.status] ?? esc(r.entrega.status)}</span><span class="etiqueta">${esc(r.entrega.agenteNome)}</span><span class="etiqueta">${esc(nomeModelo(r.entrega.provedor, r.entrega.modelo))} · ${esc(textoVia(r.entrega.provedor, r.entrega.via))}</span><span class="etiqueta">${usd(r.entrega.custoUsd)}</span><span class="etiqueta">${num(r.entrega.tokensEntrada + r.entrega.tokensCache)} → ${num(r.entrega.tokensSaida)} tokens</span><span class="etiqueta">${duracao(r.entrega.duracaoMs)}</span></div>
       ${r.entrega.arquivos.length ? `<p style="margin-top:6px"><b>Arquivos gravados:</b> ${r.entrega.arquivos.map((a) => `<code>${esc(a)}</code>`).join(" ")}</p>` : ""}
       ${[...r.avisos, ...r.erros].map((a) => `<div class="avisos">${esc(a)}</div>`).join("")}
-      <pre class="resposta" style="margin-top:10px">${esc(r.resposta)}</pre>
+      ${htmlEtapas(r)}
+      ${r.etapas?.length ? `<details class="avancado" style="margin-top:14px"><summary>Plano do orquestrador</summary><pre class="resposta" style="margin-top:10px">${esc(r.resposta)}</pre></details>` : `<pre class="resposta" style="margin-top:10px">${esc(r.resposta)}</pre>`}
       <div class="botoes"><button class="sec" data-acao="abrir-arquivo" data-caminho="${esc(r.caminhoRelatorio)}">Abrir relatório</button><button class="sec" data-acao="abrir-pasta">Abrir pasta do projeto</button></div>` : "";
   return `<div class="duas"><div>
       <div class="etapa"><span class="n-etapa">1</span><div><label for="t-texto">O que você precisa?</label>
@@ -582,11 +608,12 @@ function vistaTarefa() {
         <div class="ajuda">Sem escolher, o agente usa as IAs dele em ordem e passa para a próxima se uma estiver sem limite. Mais esforço = resposta mais pensada e mais demorada.</div></div></div>
       <details class="avancado"><summary>Opções avançadas: anexar arquivos <span id="t-qtd">(${anexos.size} selecionado${anexos.size === 1 ? "" : "s"})</span></summary>
         <input id="t-filtro" placeholder="Filtrar arquivos…" aria-label="Filtrar arquivos" style="margin-top:8px"><div class="anexos" id="t-anexos">${lista || '<div class="pequeno suave" style="padding:8px 10px">A pasta ainda não tem arquivos.</div>'}</div>
-        <label class="check"><input type="checkbox" id="t-arvore"> Enviar a lista de arquivos do projeto (ajuda o agente a se orientar; custa alguns tokens)</label></details>
+        <label class="check"><input type="checkbox" id="t-arvore"> Enviar a lista de arquivos do projeto (ajuda o agente a se orientar; custa alguns tokens)</label>
+        <label class="check"><input type="checkbox" id="t-etapas" ${executarEtapas ? "checked" : ""}> Quando o Orquestrador atender, executar as etapas do plano chamando cada agente (desligado: só o plano)</label></details>
       <div class="botoes"><button data-acao="executar" ${executando ? 'disabled class="ocupado" data-ocupado="Executando…"' : ""}>Executar tarefa</button><button class="sec" data-acao="previa">Ver quem vai fazer</button></div>
     </div>
     <div class="painel"><header><h3>Quem vai fazer e quanto custa</h3></header><div class="corpo" id="t-previa">${htmlPlano()}</div>
-      ${progresso.length ? `<header class="andamento">${mascote(agenteTarefa === "auto" ? null : agentePorId(agenteTarefa), 34, executando ? "trabalhando" : "")}<h3>${executando ? "Trabalhando nisso…" : "Andamento"}</h3></header><ol class="progresso" id="t-progresso">${htmlProgresso()}</ol>` : ""}</div>
+      ${progresso.length ? `<header class="andamento">${mascote(agenteTarefa === "auto" ? null : agentePorId(agenteTarefa), 34, executando ? "trabalhando" : "")}<h3>${executando ? "Trabalhando nisso…" : "Andamento"}</h3></header><ol class="progresso" id="t-progresso">${htmlProgresso()}</ol><div id="t-parar">${htmlParar()}</div>` : ""}</div>
     </div>${resultado}`;
 }
 
@@ -816,6 +843,7 @@ function pedidoTarefa() {
     incluirArvore: $<HTMLInputElement>("#t-arvore").checked,
     modeloForcado: $<HTMLInputElement>("#t-modelo").value.trim() || null,
     esforco: esforcoTarefa || null,
+    executarEtapas: (document.querySelector("#t-etapas") as HTMLInputElement | null)?.checked ?? executarEtapas,
   };
 }
 
@@ -1013,11 +1041,19 @@ const acoes: Record<string, (el: HTMLElement) => Promise<void> | void> = {
     plano = await chamar<Plano>("previa_rota", { pedido: pedidoTarefa() });
     $("#t-previa").innerHTML = htmlPlano();
   },
+  "parar-plano": async () => {
+    pararPedido = true;
+    await chamar("parar_plano");
+    const parar = document.querySelector("#t-parar");
+    if (parar) parar.innerHTML = htmlParar();
+  },
   executar: async () => {
     if (executando) return;
     const pedido = pedidoTarefa();
     if (!pedido.tarefa.trim()) return aviso("Escreva a tarefa antes de executar.", "erro");
     executando = true;
+    pararPedido = false;
+    executarEtapas = pedido.executarEtapas;
     progresso = ["Preparando…"];
     ultimoResultado = null;
     const campos = { texto: pedido.tarefa, modelo: $<HTMLInputElement>("#t-modelo").value, agente: pedido.agenteId, arvore: pedido.incluirArvore };
@@ -1033,7 +1069,8 @@ const acoes: Record<string, (el: HTMLElement) => Promise<void> | void> = {
     restaurar();
     try {
       ultimoResultado = await chamar<Resultado>("executar_tarefa", { pedido });
-      aviso("Entrega concluída.", "ok");
+      const et = ultimoResultado.etapas ?? [];
+      aviso(et.length ? `Plano concluído: ${et.filter((e) => e.status === "ok" || e.status === "parcial").length} de ${et.length} etapas entregues.` : "Entrega concluída.", "ok");
       carregarConsumo();
       arquivosProjeto = await chamar<string[]>("listar_arquivos_projeto", { id: pedido.projetoId }).catch(() => arquivosProjeto);
       detalhe = await chamar<Detalhe>("abrir_projeto", { id: pedido.projetoId });
@@ -1166,6 +1203,8 @@ if (naTauri) {
     progresso.push(ev.payload.texto);
     const el = document.querySelector("#t-progresso");
     if (el) el.innerHTML = htmlProgresso();
+    const parar = document.querySelector("#t-parar");
+    if (parar) parar.innerHTML = htmlParar();
   });
 }
 

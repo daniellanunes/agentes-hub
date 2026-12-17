@@ -9,6 +9,7 @@ use crate::router::{self, Gastos, Plano};
 use crate::store;
 use crate::types::*;
 use serde::{Deserialize, Serialize};
+use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{AppHandle, Emitter};
 
 #[derive(Deserialize, Clone, Debug)]
@@ -28,6 +29,48 @@ pub struct PedidoTarefa {
     /// Esforço só nesta tarefa (low…max). Vazio = o do agente.
     #[serde(default)]
     pub esforco: Option<String>,
+    /// Quando o orquestrador atende: executar as etapas do plano chamando cada agente.
+    #[serde(default = "sim")]
+    pub executar_etapas: bool,
+}
+
+fn sim() -> bool {
+    true
+}
+
+/// Teto de etapas por plano: cada uma é uma chamada inteira a uma IA.
+const MAX_ETAPAS: usize = 8;
+
+/// Pedido para parar o plano depois da etapa em andamento.
+static PARAR: AtomicBool = AtomicBool::new(false);
+
+pub fn parar_etapas() {
+    PARAR.store(true, Ordering::SeqCst);
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Etapa {
+    pub agente_id: String,
+    pub pedido: String,
+}
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct ResultadoEtapa {
+    pub indice: usize,
+    pub agente_id: String,
+    pub agente_nome: String,
+    pub pedido: String,
+    /// "ok", "parcial", "falhou" ou "nao-rodou".
+    pub status: String,
+    pub arquivos: Vec<String>,
+    pub resumo: String,
+    pub provedor: String,
+    pub modelo: String,
+    pub via: String,
+    pub custo_usd: f64,
+    pub erro: Option<String>,
+    pub caminho_relatorio: String,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -38,6 +81,8 @@ pub struct ResultadoTarefa {
     pub avisos: Vec<String>,
     pub erros: Vec<String>,
     pub caminho_relatorio: String,
+    /// Etapas do plano do orquestrador executadas em seguida (vazio nas outras tarefas).
+    pub etapas: Vec<ResultadoEtapa>,
 }
 
 pub struct Montagem {
@@ -110,9 +155,23 @@ pub fn montar(projeto: &ProjetoRef, ajustes: &Ajustes, pedido: &PedidoTarefa) ->
     // Sistema = parte estável (cacheável). Tarefa e anexos ficam na mensagem do usuário.
     let mut sistema = agente.prompt_sistema.trim().to_string();
     if agente.id == "orquestrador" {
-        sistema.push_str("\n\nTime disponível neste projeto:\n");
+        sistema.push_str("\n\nTime disponível neste projeto (id: nome, papel: descrição):\n");
         for a in agentes.iter().filter(|a| a.ativo && a.id != agente.id) {
-            sistema.push_str(&format!("- {} ({}): {}\n", a.nome, a.papel, a.descricao));
+            sistema.push_str(&format!("- {}: {}, {}: {}\n", a.id, a.nome, a.papel, a.descricao));
+        }
+        if pedido.executar_etapas {
+            sistema.push_str(&format!(
+                "\n# Execução do plano\nO Hub vai executar o seu plano chamando cada agente na ordem. \
+                 Cada um recebe o pedido original, a descrição da etapa dele e os arquivos que as etapas anteriores gravaram. \
+                 No fim da resposta, depois do resumo, liste as etapas exatamente neste formato \
+                 (no máximo {MAX_ETAPAS}, só ids da lista acima, uma etapa por linha):\n\
+                 <<<ETAPAS\n\
+                 id-do-agente: o que ele deve fazer e entregar, com detalhes suficientes para trabalhar sozinho\n\
+                 >>>ETAPAS\n\
+                 Os agentes não abrem arquivos sozinhos: cite em cada etapa o caminho dos arquivos do projeto que ela precisa ler ou alterar, \
+                 e o Hub anexa o conteúdo deles. \
+                 Só inclua etapas que produzem algo útil (arquivos ou decisões). Não inclua uma etapa para você mesmo."
+            ));
         }
     }
     if agente.pode_escrever_arquivos {
@@ -173,11 +232,205 @@ pub fn planejar(config: &ConfigApp, catalogo: &Catalogo, projeto: &ProjetoRef, p
     Ok((m, plano))
 }
 
+/// Executa a tarefa e, se o orquestrador atendeu, as etapas do plano dele em sequência.
 pub async fn executar(
     app: Option<AppHandle>,
     config: ConfigApp,
     catalogo: Catalogo,
     pedido: PedidoTarefa,
+) -> Result<ResultadoTarefa, String> {
+    let mut r = executar_uma(&app, &config, &catalogo, &pedido).await?;
+    if r.entrega.agente_id != "orquestrador" || !pedido.executar_etapas {
+        return Ok(r);
+    }
+    let projeto = config.projetos.iter().find(|p| p.id == pedido.projeto_id).cloned().ok_or("Projeto não encontrado.")?;
+    let agentes = project::carregar_agentes(&projeto)?;
+    let ids: Vec<&str> = agentes.iter().filter(|a| a.ativo && a.id != "orquestrador").map(|a| a.id.as_str()).collect();
+    let (mut etapas, texto) = extrair_etapas(&r.resposta, &ids);
+    r.resposta = texto;
+    if etapas.is_empty() {
+        r.avisos.push("O orquestrador não listou etapas para executar: veja o plano abaixo.".into());
+        return Ok(r);
+    }
+    if etapas.len() > MAX_ETAPAS {
+        r.avisos.push(format!("O plano tinha {} etapas; o Hub executou só as {MAX_ETAPAS} primeiras.", etapas.len()));
+        etapas.truncate(MAX_ETAPAS);
+    }
+    PARAR.store(false, Ordering::SeqCst);
+    let total = etapas.len();
+    let arquivos_projeto = project::listar_arquivos(&projeto, 3000);
+    let mut feitas: Vec<ResultadoEtapa> = Vec::new();
+    let mut arquivos_anteriores: Vec<String> = Vec::new();
+    let mut interrompido: Option<String> = None;
+    for (i, etapa) in etapas.iter().enumerate() {
+        let agente = agentes.iter().find(|a| a.id == etapa.agente_id);
+        let nome = agente.map_or(etapa.agente_id.clone(), |a| a.nome.clone());
+        let mut res = ResultadoEtapa {
+            indice: i + 1,
+            agente_id: etapa.agente_id.clone(),
+            agente_nome: nome.clone(),
+            pedido: etapa.pedido.clone(),
+            status: "nao-rodou".into(),
+            arquivos: Vec::new(),
+            resumo: String::new(),
+            provedor: String::new(),
+            modelo: String::new(),
+            via: String::new(),
+            custo_usd: 0.0,
+            erro: None,
+            caminho_relatorio: String::new(),
+        };
+        if let Some(motivo) = &interrompido {
+            res.erro = Some(motivo.clone());
+            feitas.push(res);
+            continue;
+        }
+        if PARAR.load(Ordering::SeqCst) {
+            interrompido = Some("Você parou o plano antes desta etapa.".into());
+            res.erro = interrompido.clone();
+            feitas.push(res);
+            continue;
+        }
+        progresso(&app, &projeto.id, &format!("Etapa {} de {total} · {nome}: {}", i + 1, curto(&etapa.pedido, 90)));
+        let mut texto_etapa = format!(
+            "# Pedido original\n{}\n\n# Sua etapa ({} de {total})\n{}\n",
+            pedido.tarefa.trim(),
+            i + 1,
+            etapa.pedido.trim()
+        );
+        if !feitas.is_empty() {
+            texto_etapa.push_str("\n# O que as etapas anteriores entregaram\n");
+            for f in &feitas {
+                let arqs = if f.arquivos.is_empty() { String::new() } else { format!(" (arquivos: {})", f.arquivos.join(", ")) };
+                texto_etapa.push_str(&format!("- Etapa {} · {}: {}{arqs}\n", f.indice, f.agente_nome, f.resumo));
+            }
+        }
+        let sub = PedidoTarefa {
+            projeto_id: pedido.projeto_id.clone(),
+            agente_id: etapa.agente_id.clone(),
+            tarefa: texto_etapa,
+            // Vão junto os arquivos das etapas anteriores e os citados no pedido da etapa
+            // (com o teto de contexto dos ajustes).
+            anexos: {
+                let mut a = arquivos_anteriores.clone();
+                for c in citados(&etapa.pedido, &arquivos_projeto) {
+                    if !a.contains(&c) {
+                        a.push(c);
+                    }
+                }
+                a
+            },
+            incluir_arvore: true,
+            modelo_forcado: None,
+            esforco: pedido.esforco.clone(),
+            executar_etapas: false,
+        };
+        match executar_uma(&app, &config, &catalogo, &sub).await {
+            Ok(e) => {
+                res.status = e.entrega.status.clone();
+                res.arquivos = e.entrega.arquivos.clone();
+                res.resumo = e.entrega.resumo.clone();
+                res.provedor = e.entrega.provedor.clone();
+                res.modelo = e.entrega.modelo.clone();
+                res.via = e.entrega.via.clone();
+                res.custo_usd = e.entrega.custo_usd;
+                res.caminho_relatorio = e.caminho_relatorio.clone();
+                if !e.erros.is_empty() {
+                    res.erro = Some(e.erros.join(" | "));
+                }
+                for a in &e.entrega.arquivos {
+                    if !arquivos_anteriores.contains(a) {
+                        arquivos_anteriores.push(a.clone());
+                    }
+                }
+            }
+            Err(e) => {
+                res.status = "falhou".into();
+                res.erro = Some(e);
+                // As próximas dependem desta: para aqui.
+                interrompido = Some(format!("Não rodou porque a etapa {} falhou.", i + 1));
+            }
+        }
+        feitas.push(res);
+    }
+    let ok = feitas.iter().filter(|f| f.status == "ok" || f.status == "parcial").count();
+    progresso(&app, &projeto.id, &format!("Plano concluído: {ok} de {total} etapas entregues."));
+    r.etapas = feitas;
+    Ok(r)
+}
+
+/// Arquivos do projeto citados no texto: pelo caminho, ou pelo nome quando só um arquivo tem esse nome.
+fn citados(texto: &str, arquivos: &[String]) -> Vec<String> {
+    let t = texto.replace('\\', "/");
+    let tem_palavra = |nome: &str| {
+        t.match_indices(nome).any(|(i, _)| {
+            let antes = t[..i].chars().last();
+            let depois = t[i + nome.len()..].chars().next();
+            let borda = |c: Option<char>| c.map_or(true, |c| !(c.is_alphanumeric() || c == '_' || c == '-' || c == '/'));
+            borda(antes) && borda(depois)
+        })
+    };
+    let mut saida = Vec::new();
+    for a in arquivos {
+        let rel = a.replace('\\', "/");
+        let nome = rel.rsplit('/').next().unwrap_or(&rel);
+        let unico = arquivos.iter().filter(|x| x.replace('\\', "/").rsplit('/').next() == Some(nome)).count() == 1;
+        let citado = (rel.contains('/') && t.contains(&rel)) || (nome.contains('.') && unico && tem_palavra(nome));
+        if citado {
+            saida.push(a.clone());
+        }
+    }
+    saida
+}
+
+fn curto(s: &str, n: usize) -> String {
+    let s = s.trim().replace('\n', " ");
+    if s.chars().count() > n { format!("{}…", s.chars().take(n).collect::<String>()) } else { s }
+}
+
+/// Lê o bloco <<<ETAPAS … >>>ETAPAS. Uma linha "id: pedido" abre uma etapa; linhas seguintes
+/// sem id continuam o pedido dela. Devolve as etapas e o texto sem o bloco.
+pub fn extrair_etapas(texto: &str, ids: &[&str]) -> (Vec<Etapa>, String) {
+    let Some(ini) = texto.find("<<<ETAPAS") else { return (Vec::new(), texto.to_string()) };
+    let corpo_ini = ini + "<<<ETAPAS".len();
+    let fim_rel = texto[corpo_ini..].find(">>>ETAPAS");
+    let corpo = match fim_rel {
+        Some(f) => &texto[corpo_ini..corpo_ini + f],
+        None => &texto[corpo_ini..],
+    };
+    let resto = match fim_rel {
+        Some(f) => &texto[corpo_ini + f + ">>>ETAPAS".len()..],
+        None => "",
+    };
+    let mut etapas: Vec<Etapa> = Vec::new();
+    for linha in corpo.lines() {
+        let l = linha.trim().trim_start_matches(|c: char| c == '-' || c == '*' || c == '•' || c.is_ascii_digit() || c == '.' || c == ')').trim();
+        if l.is_empty() {
+            continue;
+        }
+        let novo = l.split_once(':').and_then(|(id, p)| {
+            let id = id.trim().trim_matches(|c| c == '`' || c == '*').to_lowercase();
+            ids.iter().find(|x| x.eq_ignore_ascii_case(&id)).map(|x| Etapa { agente_id: x.to_string(), pedido: p.trim().to_string() })
+        });
+        match (novo, etapas.last_mut()) {
+            (Some(e), _) => etapas.push(e),
+            (None, Some(atual)) => {
+                atual.pedido.push('\n');
+                atual.pedido.push_str(l);
+            }
+            (None, None) => {}
+        }
+    }
+    etapas.retain(|e| !e.pedido.trim().is_empty());
+    let limpo = format!("{}{}", texto[..ini].trim_end(), resto).trim().to_string();
+    (etapas, limpo)
+}
+
+async fn executar_uma(
+    app: &Option<AppHandle>,
+    config: &ConfigApp,
+    catalogo: &Catalogo,
+    pedido: &PedidoTarefa,
 ) -> Result<ResultadoTarefa, String> {
     let projeto = config
         .projetos
@@ -185,11 +438,11 @@ pub async fn executar(
         .find(|p| p.id == pedido.projeto_id)
         .cloned()
         .ok_or("Projeto não encontrado.")?;
-    let (m, plano) = planejar(&config, &catalogo, &projeto, &pedido)?;
+    let (m, plano) = planejar(config, catalogo, &projeto, pedido)?;
     if plano.rotas.is_empty() {
         return Err(plano.avisos.join(" "));
     }
-    progresso(&app, &projeto.id, &format!("{} vai cuidar da tarefa (nível {:?}).", m.agente.nome, m.nivel));
+    progresso(app, &projeto.id, &format!("{} vai cuidar da tarefa (nível {:?}).", m.agente.nome, m.nivel));
 
     let esforco = pedido.esforco.clone().filter(|e| !e.is_empty()).or_else(|| m.agente.esforco.clone());
     let llm_pedido = llm::Pedido {
@@ -206,7 +459,7 @@ pub async fn executar(
     for rota in &plano.rotas {
         let Some(provedor) = catalogo.provedores.iter().find(|p| p.id == rota.provedor_id) else { continue };
         let rotulo = format!("{}/{}", rota.provedor_id, rota.modelo);
-        progresso(&app, &projeto.id, &format!("Chamando {} ({})…", rotulo, rota.via));
+        progresso(app, &projeto.id, &format!("Chamando {} ({})…", rotulo, rota.via));
         tentativas.push(rotulo.clone());
         match llm::chamar(provedor, &rota.modelo, &llm_pedido).await {
             Ok(r) => {
@@ -214,7 +467,7 @@ pub async fn executar(
                 break;
             }
             Err(e) => {
-                progresso(&app, &projeto.id, &format!("Falhou: {e}"));
+                progresso(app, &projeto.id, &format!("Falhou: {e}"));
                 falhas.push(e);
             }
         }
@@ -252,7 +505,7 @@ pub async fn executar(
         return Err(format!("Nenhuma IA concluiu a tarefa. {}", falhas.join(" | ")));
     };
 
-    progresso(&app, &projeto.id, "Gravando a entrega…");
+    progresso(app, &projeto.id, "Gravando a entrega…");
     let modelo = catalogo
         .modelos
         .iter()
@@ -298,16 +551,49 @@ pub async fn executar(
             avisos.push(e);
         }
     }
-    progresso(&app, &projeto.id, "Pronto.");
+    progresso(app, &projeto.id, "Pronto.");
     Ok(ResultadoTarefa {
         entrega,
         resposta: texto_sem_arquivos,
         avisos,
         erros,
         caminho_relatorio: caminho.to_string_lossy().to_string(),
+        etapas: Vec::new(),
     })
 }
 
 fn nome_arquivo(p: &std::path::Path) -> String {
     p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    #[test]
+    fn le_etapas_do_plano() {
+        let texto = "# Plano\nFazer o gato.\n\n## Resumo\nTrês etapas.\n\n<<<ETAPAS\n1. arquiteto: escolha a stack\ne monte as pastas\n- **backend**: integração com o Windows\nninguem: etapa inválida\nfrontend: animações\n>>>ETAPAS\n";
+        let (etapas, limpo) = extrair_etapas(texto, &["arquiteto", "backend", "frontend"]);
+        assert_eq!(etapas.len(), 3);
+        assert_eq!(etapas[0], Etapa { agente_id: "arquiteto".into(), pedido: "escolha a stack\ne monte as pastas".into() });
+        // Linha com id desconhecido continua a etapa anterior.
+        assert_eq!(etapas[1], Etapa { agente_id: "backend".into(), pedido: "integração com o Windows\nninguem: etapa inválida".into() });
+        assert_eq!(etapas[2].pedido, "animações");
+        assert!(!limpo.contains("ETAPAS"));
+        assert!(limpo.ends_with("Três etapas."));
+    }
+
+    #[test]
+    fn acha_arquivos_citados() {
+        let arqs: Vec<String> = ["index.html", "docs/README.md", "README.md", "css/estilo.css", "sobre.html"].iter().map(|s| s.to_string()).collect();
+        let c = citados("Leia index.html e atualize docs/README.md seguindo estilo.css; não mexa em sobre.htmlx.", &arqs);
+        assert_eq!(c, vec!["index.html", "docs/README.md", "css/estilo.css"]);
+    }
+
+    #[test]
+    fn sem_bloco_nao_ha_etapas() {
+        let (etapas, limpo) = extrair_etapas("só um plano", &["arquiteto"]);
+        assert!(etapas.is_empty());
+        assert_eq!(limpo, "só um plano");
+    }
 }

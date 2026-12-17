@@ -636,6 +636,12 @@ async fn executar_tarefa(
     tarefa::executar(Some(app), config, cat, pedido).await
 }
 
+/// Para o plano do orquestrador depois da etapa em andamento.
+#[tauri::command]
+fn parar_plano() {
+    tarefa::parar_etapas();
+}
+
 #[tauri::command]
 fn listar_entregas(estado: State<Estado>, projeto_id: Option<String>) -> Vec<serde_json::Value> {
     let c = estado.config.lock().unwrap();
@@ -698,6 +704,7 @@ pub fn run() {
             salvar_chave,
             apagar_chave,
             login_cli,
+            parar_plano,
             sair_conta,
             listar_modelos_provedor,
             obter_catalogo,
@@ -716,6 +723,34 @@ pub fn run() {
 
 #[cfg(test)]
 mod teste_tarefa_real {
+    /// O orquestrador planeja e o Hub executa as etapas chamando cada agente.
+    #[tokio::test]
+    #[ignore]
+    async fn e2e_plano_orquestrador() {
+        let config = super::carregar_config();
+        let cat = super::carregar_catalogo();
+        let projeto = config.projetos.iter().find(|p| p.nome == "Teste Hub").expect("projeto Teste Hub").clone();
+        let pedido = super::tarefa::PedidoTarefa {
+            projeto_id: projeto.id.clone(),
+            agente_id: "orquestrador".into(),
+            tarefa: "Plano curto, no máximo 2 etapas: crie a página precos.html com 3 planos (Básico, Pro, Empresa) no mesmo estilo das outras páginas, e depois o documentador acrescenta a página ao docs/README.md.".into(),
+            anexos: vec![],
+            incluir_arvore: true,
+            modelo_forcado: None,
+            esforco: Some("low".into()),
+            executar_etapas: true,
+        };
+        match super::tarefa::executar(None, config, cat, pedido).await {
+            Ok(r) => {
+                println!("orquestrador: {}/{} avisos={:?}", r.entrega.provedor, r.entrega.modelo, r.avisos);
+                for e in &r.etapas {
+                    println!("etapa {} {} [{}] {}/{} arquivos={:?} erro={:?}\n   pedido: {}", e.indice, e.agente_nome, e.status, e.provedor, e.modelo, e.arquivos, e.erro, e.pedido.replace('\n', " "));
+                }
+            }
+            Err(e) => println!("ERRO: {e}"),
+        }
+    }
+
     /// Roda uma tarefa de verdade no projeto "Teste Hub" forçando Gemini (agy) e OpenCode.
     #[tokio::test]
     #[ignore]
@@ -738,6 +773,7 @@ mod teste_tarefa_real {
                 incluir_arvore: false,
                 modelo_forcado: Some(format!("{prov}/{modelo}")),
                 esforco: None,
+                executar_etapas: false,
             };
             match super::tarefa::executar(None, config.clone(), cat.clone(), pedido).await {
                 Ok(r) => println!("ok agente={} via={} modelo={}/{} tokens={}/{} ms={} arquivos={:?} avisos={:?}",

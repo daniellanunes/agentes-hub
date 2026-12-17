@@ -227,6 +227,8 @@ pub fn planejar(
         });
     }
     cands.sort_by_key(|c| c.ordem);
+    // A primeira rota é uma IA que o próprio agente escolheu: o nível dela não é surpresa.
+    let primeira_preferida = cands.first().is_some_and(|c| c.ordem.0 == 0);
     plano.rotas = cands.into_iter().take(6).map(|c| c.rota).collect();
     if sem_saldo > 0 {
         plano.avisos.push(format!(
@@ -238,7 +240,7 @@ pub fn planejar(
         plano.avisos.push(
             "Nenhuma IA disponível: entre numa conta (Claude Code, Codex, Gemini CLI), salve uma chave de API ou abra o Ollama.".into(),
         );
-    } else if plano.rotas[0].nivel != nivel {
+    } else if plano.rotas[0].nivel != nivel && !primeira_preferida {
         plano.avisos.push("Nenhum modelo do nível pedido está disponível; usando o mais próximo.".into());
     }
     plano

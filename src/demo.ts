@@ -134,6 +134,22 @@ export async function invoke<T>(cmd: string, args: Record<string, any> = {}): Pr
       { provedorId: "anthropic", provedorNome: "Anthropic (API)", modelo: "claude-sonnet-5-5", nivel: "padrao", via: "api", estimativaUsd: 0.0603 }] }),
   };
   if (r[cmd]) return r[cmd]() as T;
-  if (cmd === "executar_tarefa") throw new Error("Prévia no navegador: execute pelo app.");
+  if (cmd === "executar_tarefa") {
+    const p = (args as { pedido: { agenteId: string; executarEtapas: boolean } }).pedido;
+    if (p.agenteId !== "orquestrador" || !p.executarEtapas) throw new Error("Prévia no navegador: execute pelo app.");
+    await new Promise((r) => setTimeout(r, 600));
+    const base = { ...entregas[0], agenteId: "orquestrador", agenteNome: "Orquestrador", arquivos: [], custoUsd: 0 };
+    const etapa = (indice: number, agenteId: string, agenteNome: string, pedido: string, status: string, arquivos: string[], resumo: string, erro: string | null = null) =>
+      ({ indice, agenteId, agenteNome, pedido, status, arquivos, resumo, provedor: status === "nao-rodou" ? "" : "claude-cli", modelo: status === "nao-rodou" ? "" : "opus", via: "assinatura", custoUsd: 0, erro, caminhoRelatorio: status === "nao-rodou" ? "" : "C:/relatorio.md" });
+    return {
+      entrega: base, resposta: "# Plano: pet-desktop (gatinho)\n\n1. Arquiteto decide a stack.\n2. Back-end integra com o Windows.\n3. Front-end faz as animações.", avisos: [], erros: [], caminhoRelatorio: "C:/relatorio.md",
+      etapas: [
+        etapa(1, "arquiteto", "Arquiteto", "Escolher a stack (Tauri) e montar a estrutura de pastas e módulos.", "ok", ["docs/ADR-001-stack.md", "src-tauri/Cargo.toml"], "Stack Tauri 2 + Rust; janela transparente e click-through."),
+        etapa(2, "backend", "Back-end", "Detectar a barra de tarefas e criar a janela transparente sempre no topo.", "ok", ["src-tauri/src/janela.rs", "src-tauri/src/barra.rs"], "Janela sobre a barra de tarefas, reage à mudança de resolução."),
+        etapa(3, "frontend", "Front-end", "Desenhar o gato e as animações de andar, sentar e dormir.", "falhou", [], "", "Nenhuma IA concluiu a tarefa. Claude: limite da sessão atingido."),
+        etapa(4, "revisor", "Revisor / QA", "Revisar o código e testar em dois monitores.", "nao-rodou", [], "", "Não rodou porque a etapa 3 falhou."),
+      ],
+    } as T;
+  }
   return undefined as T;
 }
