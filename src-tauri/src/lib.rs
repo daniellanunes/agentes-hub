@@ -1,5 +1,6 @@
 mod contas;
 mod entregas;
+mod instalar;
 mod llm;
 mod presets;
 mod project;
@@ -290,6 +291,8 @@ struct StatusProvedor {
     motivo: String,
     tem_chave_salva: bool,
     cli_instalado: bool,
+    /// Comando do instalador oficial (vazio quando não dá para instalar pelo app).
+    comando_instalacao: Option<String>,
 }
 
 #[tauri::command]
@@ -303,6 +306,7 @@ fn status_provedores(estado: State<Estado>) -> Vec<StatusProvedor> {
             StatusProvedor {
                 tem_chave_salva: p.precisa_chave && secrets::ler(&p.id, "").is_some(),
                 cli_instalado: p.cli.as_ref().map_or(false, |s| llm::localizar_cli(&s.comando).is_some()),
+                comando_instalacao: instalar::comando_instalacao(&p),
                 disponivel: d.is_ok(),
                 motivo: d.unwrap_or_else(|e| e),
                 provedor: p,
@@ -319,6 +323,13 @@ fn salvar_chave(provedor: String, chave: String) -> Result<(), String> {
 #[tauri::command]
 fn apagar_chave(provedor: String) -> Result<(), String> {
     secrets::apagar(&provedor)
+}
+
+#[tauri::command]
+fn instalar_cli(estado: State<Estado>, provedor: String) -> Result<(), String> {
+    let cat = estado.catalogo.lock().unwrap().clone();
+    let p = cat.provedores.iter().find(|p| p.id == provedor).ok_or("Provedor não encontrado.")?;
+    instalar::abrir_instalacao(p)
 }
 
 #[tauri::command]
@@ -460,6 +471,7 @@ pub fn run() {
         .manage(estado)
         .invoke_handler(tauri::generate_handler![
             estado_geral,
+            instalar_cli,
             salvar_ajustes,
             criar_projeto,
             remover_projeto,

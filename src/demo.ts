@@ -70,7 +70,7 @@ const status = [
   { provedor: provedor("claude-cli", "Claude (conta Claude)", "cli", { cli: { comando: "claude" } }), disponivel: true, motivo: "assinatura", temChaveSalva: false, cliInstalado: true },
   { provedor: provedor("agy", "Gemini (conta Google · Antigravity)", "cli", { cli: { comando: "agy" } }), disponivel: true, motivo: "assinatura", temChaveSalva: false, cliInstalado: true },
   { provedor: provedor("opencode", "OpenCode (modelos grátis)", "cli", { cli: { comando: "opencode" } }), disponivel: true, motivo: "grátis", temChaveSalva: false, cliInstalado: true },
-  { provedor: provedor("codex-cli", "Codex (conta ChatGPT)", "cli", { cli: { comando: "codex" } }), disponivel: false, motivo: "CLI não instalado", temChaveSalva: false, cliInstalado: false },
+  { provedor: provedor("codex-cli", "Codex (conta ChatGPT)", "cli", { cli: { comando: "codex" } }), disponivel: false, motivo: "CLI não instalado", temChaveSalva: false, cliInstalado: false, comandoInstalacao: "npm install -g @openai/codex" },
   { provedor: provedor("anthropic", "Anthropic (API)", "anthropic", { envChave: "ANTHROPIC_API_KEY", siteChave: "https://console.anthropic.com/settings/keys" }), disponivel: true, motivo: "api", temChaveSalva: true, cliInstalado: false },
   { provedor: provedor("deepseek", "DeepSeek", "openai", { envChave: "DEEPSEEK_API_KEY", siteChave: "https://platform.deepseek.com/api_keys" }), disponivel: true, motivo: "api", temChaveSalva: true, cliInstalado: false },
   { provedor: provedor("groq", "Groq", "openai", { envChave: "GROQ_API_KEY", siteChave: "https://console.groq.com/keys" }), disponivel: false, motivo: "sem chave", temChaveSalva: false, cliInstalado: false },
@@ -111,6 +111,9 @@ export async function invoke<T>(cmd: string, args: Record<string, any> = {}): Pr
     },
     listar_arquivos_projeto: () => ["index.html", "docs/README.md", "docs/a11y.md", "css/site.css", "img/logo.svg"],
     status_provedores: () => status,
+    // Simula o instalador e o login terminando alguns segundos depois.
+    instalar_cli: () => { const s = status.find((x) => x.provedor.id === args.provedor)!; setTimeout(() => { s.cliInstalado = true; s.motivo = "CLI sem login"; }, 4000); },
+    login_cli: () => { const s = status.find((x) => x.provedor.id === args.provedor)!; setTimeout(() => { s.disponivel = true; s.motivo = "assinatura"; }, 4000); },
     obter_catalogo: () => structuredClone(catalogo),
     atualizar_modelos_contas: () => structuredClone(catalogo),
     consumo_contas: () => (vazio ? [] : consumo),

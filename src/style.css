@@ -463,3 +463,8 @@ dialog > .corpo { padding: 4px 24px 24px; overflow: auto; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* Instalando / esperando login de uma IA */
+.espera { display: inline-flex; align-items: center; gap: 8px; color: var(--acento); font-weight: 600; }
+.giro { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--acento-suave); border-top-color: var(--acento); animation: gira 0.8s linear infinite; flex: none; }
+@media (prefers-reduced-motion: reduce) { .giro { animation-duration: 2.4s; } }

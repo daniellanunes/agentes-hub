@@ -15,7 +15,7 @@ interface Ajustes { preferirAssinatura: boolean; usarLocal: boolean; orcamentoMe
 interface ModeloProjeto { id: string; nome: string; descricao: string; agentes: string[]; }
 interface Geral { ajustes: Ajustes; projetos: Projeto[]; gastoMes: number; modelosProjeto: ModeloProjeto[]; presets: Agente[]; pastaDados: string; }
 interface Provedor { id: string; nome: string; tipo: string; urlBase: string; envChave: string; precisaChave: boolean; local: boolean; siteChave: string; cli: { comando?: string } | null; }
-interface StatusProvedor { provedor: Provedor; disponivel: boolean; motivo: string; temChaveSalva: boolean; cliInstalado: boolean; }
+interface StatusProvedor { provedor: Provedor; disponivel: boolean; motivo: string; temChaveSalva: boolean; cliInstalado: boolean; comandoInstalacao?: string | null; }
 interface Modelo { provedor: string; modelo: string; nome?: string; nivel: Nivel; precoEntrada: number; precoSaida: number; precoCache: number; ativo: boolean; }
 interface Catalogo { versao: number; provedores: Provedor[]; modelos: Modelo[]; }
 interface Rota { provedorId: string; provedorNome: string; modelo: string; nivel: Nivel; via: string; estimativaUsd: number; }
@@ -392,6 +392,37 @@ function vistaAjustes() {
 
 /** CLIs de modelos grátis também entram como "assinatura" no back-end; aqui dizemos o que é. */
 const textoVia = (prov: string, via: string) => (via === "assinatura" && /gr[aá]tis/i.test(nomeProv(prov)) ? "grátis" : via);
+/** IAs sendo instaladas ou esperando login; o Hub confere de tempos em tempos até ficarem prontas. */
+const acompanhando = new Map<string, "instalar" | "login">();
+function acompanhar(id: string, etapa: "instalar" | "login") {
+  acompanhando.set(id, etapa);
+  if (vista === "provedores") render();
+  const fim = Date.now() + 15 * 60_000;
+  const conferir = async () => {
+    if (acompanhando.get(id) !== etapa) return;
+    const lista = await chamar<StatusProvedor[]>("status_provedores").catch(() => [] as StatusProvedor[]);
+    const s = lista.find((x) => x.provedor.id === id);
+    const pronto = etapa === "instalar" ? s?.cliInstalado : s?.disponivel;
+    if (s && pronto) {
+      acompanhando.delete(id);
+      provedoresIa = lista;
+      if (etapa === "instalar" && !s.disponivel) aviso(`${s.provedor.nome}: instalado. Agora clique em Entrar na conta.`, "ok");
+      else aviso(`${s.provedor.nome}: pronto para usar.`, "ok");
+      if (s.disponivel) carregarConsumo();
+      renderLateral();
+      if (vista === "provedores") render();
+      return;
+    }
+    if (Date.now() > fim) {
+      acompanhando.delete(id);
+      aviso(`${s?.provedor.nome ?? id}: não terminou. Veja a janela que abriu e tente de novo.`, "erro");
+      if (vista === "provedores") render();
+      return;
+    }
+    setTimeout(conferir, 3000);
+  };
+  setTimeout(conferir, 3000);
+}
 const abasAjustes = () => `<div class="abas" role="tablist" aria-label="Ajustes">${([["provedores", "IAs e contas"], ["ajustes", "Aparência e gastos"]] as const)
   .map(([v, n]) => `<button role="tab" aria-selected="${vista === v}" class="${vista === v ? "ativo" : ""}" data-vista="${v}">${n}</button>`).join("")}</div>`;
 const grupoIa = (s: StatusProvedor) => (s.provedor.id === "opencode" || s.provedor.local ? "gratis" : s.provedor.tipo === "cli" ? "conta" : "api");
@@ -405,9 +436,18 @@ async function vistaProvedores() {
     const estado = s.disponivel ? `<span class="status ok">pronto${n ? ` · ${n} modelos` : ""}</span>` : `<span class="status parcial">${esc(s.motivo)}</span>`;
     let acao = "";
     if (p.tipo === "cli") {
-      acao = s.cliInstalado
-        ? (p.id === "opencode" ? `<span class="pequeno suave">Não precisa de login.</span>` : `<button class="mini sec" data-acao="login" data-id="${p.id}">${s.disponivel ? "Trocar de conta" : "Entrar na conta"}</button>`)
-        : `<span class="pequeno suave">Instale o programa <code>${esc(p.cli?.comando)}</code> para usar esta conta.</span>`;
+      const esperando = acompanhando.get(p.id);
+      if (esperando) {
+        acao = `<span class="pequeno espera"><span class="giro" aria-hidden="true"></span>${esperando === "instalar" ? "Instalando… termine na janela do PowerShell" : "Esperando o login… termine na janela que abriu"}</span>`;
+      } else if (!s.cliInstalado) {
+        acao = s.comandoInstalacao
+          ? `<button class="mini" data-acao="instalar" data-id="${p.id}">Instalar</button><span class="pequeno suave">Roda o instalador oficial: <code>${esc(s.comandoInstalacao)}</code></span>`
+          : `<span class="pequeno suave">Instale o programa <code>${esc(p.cli?.comando)}</code> para usar esta conta.</span>`;
+      } else if (p.id === "opencode") {
+        acao = `<span class="pequeno suave">Não precisa de login.</span>`;
+      } else {
+        acao = `<button class="mini ${s.disponivel ? "sec" : ""}" data-acao="login" data-id="${p.id}">${s.disponivel ? "Trocar de conta" : "Entrar na conta"}</button>`;
+      }
     } else if (p.precisaChave) {
       acao = `<input type="password" id="chave-${p.id}" aria-label="Chave de ${esc(p.nome)}" placeholder="${s.temChaveSalva ? "Chave salva: cole outra para trocar" : `Cole a chave${p.envChave ? ` (ou defina ${p.envChave})` : ""}`}">
         <button class="mini" data-acao="salvar-chave" data-id="${p.id}">Salvar</button>
@@ -780,9 +820,17 @@ const acoes: Record<string, (el: HTMLElement) => Promise<void> | void> = {
     await recarregarGeral();
     aviso("Ajustes salvos.", "ok");
   },
+  instalar: async (el) => {
+    const id = el.dataset.id!;
+    await chamar("instalar_cli", { provedor: id });
+    aviso("Abri o PowerShell com o instalador oficial. Quando terminar, o Hub percebe sozinho.");
+    acompanhar(id, "instalar");
+  },
   login: async (el) => {
-    await chamar("login_cli", { provedor: el.dataset.id });
-    aviso("Abri um terminal: faça o login nele e volte aqui.");
+    const id = el.dataset.id!;
+    await chamar("login_cli", { provedor: id });
+    aviso("Abri uma janela para você entrar na conta. Quando terminar, o Hub percebe sozinho.");
+    acompanhar(id, "login");
   },
   "salvar-chave": async (el) => {
     const id = el.dataset.id!;
