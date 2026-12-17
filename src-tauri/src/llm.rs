@@ -292,7 +292,39 @@ fn credencial_valida(arq: &std::path::Path) -> bool {
         let o = &v["claudeAiOauth"];
         return ["refreshToken", "accessToken"].iter().any(|k| o[k].as_str().is_some_and(|s| !s.is_empty()));
     }
+    // Conta Google do Antigravity: precisa ter uma conta ativa.
+    if arq.file_name().is_some_and(|n| n == "google_accounts.json") {
+        return std::fs::read_to_string(arq)
+            .ok()
+            .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+            .is_some_and(|v| v["active"].as_str().is_some_and(|s| !s.is_empty()));
+    }
     arq.exists()
+}
+
+/// Sai da conta do programa (sem abrir janela).
+pub async fn sair_cli(p: &Provedor) -> Result<(), String> {
+    let spec = p.cli.as_ref().ok_or("Este provedor usa chave de API, não conta.")?;
+    if spec.args_logout.is_empty() {
+        return Err(format!("{} não tem como sair da conta pelo Hub.", p.nome));
+    }
+    let exe = localizar_cli(&spec.comando).ok_or_else(|| format!("'{}' não está instalado.", spec.comando))?;
+    let mut cmd = tokio::process::Command::new(&exe);
+    limpar_ambiente(cmd.as_std_mut());
+    cmd.args(&spec.args_logout).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).kill_on_drop(true);
+    #[cfg(windows)]
+    {
+        cmd.creation_flags(0x0800_0000);
+    }
+    let saida = tokio::time::timeout(std::time::Duration::from_secs(60), cmd.output())
+        .await
+        .map_err(|_| "O programa demorou demais para sair da conta.".to_string())?
+        .map_err(|e| e.to_string())?;
+    if !saida.status.success() {
+        let erro = String::from_utf8_lossy(&saida.stderr);
+        return Err(format!("Não consegui sair da conta: {}", erro.trim().chars().take(300).collect::<String>()));
+    }
+    Ok(())
 }
 
 async fn chamar_cli(p: &Provedor, modelo: &str, pedido: &Pedido<'_>) -> Result<Resposta, String> {

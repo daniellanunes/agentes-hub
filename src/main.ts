@@ -469,7 +469,9 @@ async function vistaProvedores() {
       } else if (p.id === "opencode") {
         acao = `<span class="pequeno suave">Não precisa de login.</span>`;
       } else {
-        acao = `<button class="mini ${s.disponivel ? "sec" : ""}" data-acao="login" data-id="${p.id}">${s.disponivel ? "Trocar de conta" : "Entrar na conta"}</button>`;
+        acao = s.disponivel
+          ? `<button class="mini sec" data-acao="sair" data-id="${p.id}">Sair da conta</button>`
+          : `<button class="mini" data-acao="login" data-id="${p.id}">Entrar na conta</button>`;
         if (p.tipo === "acp") acao += `<button class="mini sec" data-acao="verificar" data-id="${p.id}">${s.disponivel ? "Atualizar modelos" : "Já entrei, conferir"}</button>`;
       }
     } else if (p.precisaChave) {
@@ -862,6 +864,19 @@ const acoes: Record<string, (el: HTMLElement) => Promise<void> | void> = {
     const msg = await chamar<string>("login_cli", { provedor: id });
     aviso(`${msg ?? "Abri uma janela para você entrar na conta."} Quando terminar, o Hub percebe sozinho.`);
     acompanhar(id, "login");
+  },
+  sair: async (el) => {
+    const id = el.dataset.id!;
+    if (!confirm(`Sair da conta de ${nomeProv(id)}? O Hub para de usar essa IA até você entrar de novo.`)) return;
+    el.setAttribute("disabled", "");
+    try {
+      await chamar("sair_conta", { provedor: id });
+      aviso(`Você saiu da conta de ${nomeProv(id)}.`, "ok");
+    } catch (e) {
+      aviso(String(e), "erro");
+    }
+    provedoresIa = await chamar<StatusProvedor[]>("status_provedores");
+    render();
   },
   verificar: async (el) => {
     const id = el.dataset.id!;

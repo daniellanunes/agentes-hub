@@ -512,6 +512,17 @@ async fn login_cli(estado: State<'_, Estado>, provedor: String) -> Result<String
     llm::abrir_login(&p).map(|_| "Abri uma janela para você entrar na conta.".into())
 }
 
+/// Sai da conta da IA: o cartão volta para "Outros agentes".
+#[tauri::command]
+async fn sair_conta(estado: State<'_, Estado>, provedor: String) -> Result<(), String> {
+    let p = provedor_de(&estado, &provedor)?;
+    match p.tipo {
+        TipoProvedor::Acp => acp::sair(&p),
+        TipoProvedor::Cli => llm::sair_cli(&p).await,
+        _ => Err("Este provedor usa chave de API: apague a chave para desconectar.".into()),
+    }
+}
+
 #[tauri::command]
 async fn listar_modelos_provedor(estado: State<'_, Estado>, provedor: String) -> Result<Vec<String>, String> {
     let p = {
@@ -687,6 +698,7 @@ pub fn run() {
             salvar_chave,
             apagar_chave,
             login_cli,
+            sair_conta,
             listar_modelos_provedor,
             obter_catalogo,
             consumo_contas,

@@ -348,6 +348,7 @@ fn spec(comando: &str, args: &[&str], saida: &str, login: &[&str], cred: &[&str]
         args: strs(args),
         formato_saida: saida.into(),
         args_login: strs(login),
+        args_logout: Vec::new(),
         arquivos_credencial: strs(cred),
         formato_entrada: String::new(),
         args_esforco: Vec::new(),
@@ -355,7 +356,7 @@ fn spec(comando: &str, args: &[&str], saida: &str, login: &[&str], cred: &[&str]
     }
 }
 
-pub const VERSAO_CATALOGO: u32 = 7;
+pub const VERSAO_CATALOGO: u32 = 8;
 
 /// Nível estimado pelo nome do modelo (para modelos descobertos nas contas).
 pub fn nivel_pelo_nome(id: &str) -> Nivel {
@@ -382,16 +383,18 @@ pub fn catalogo_padrao() -> Catalogo {
         &["~/.claude/.credentials.json"],
     );
     claude.args_esforco = strs(&["--effort", "{esforco}"]);
+    claude.args_logout = strs(&["auth", "logout"]);
     let mut agy = spec(
         "agy",
         &["--input-format", "stream-json", "--output-format", "stream-json", "--model", "{modelo}"],
         "antigravity-stream",
         &["login"],
-        &["~/.gemini/antigravity-cli"],
+        &["~/.gemini/google_accounts.json"],
     );
     agy.formato_entrada = "antigravity-json".into();
     agy.args_esforco = strs(&["--effort", "{esforco}"]);
     agy.pasta_isolada = true;
+    agy.args_logout = strs(&["logout"]);
     // OpenCode pelo registro ACP: binário oficial conferido por sha256, sem precisar do Node.js.
     let mut opencode = agente_acp("opencode", "OpenCode (modelos grátis)");
     opencode.id = "opencode".into();

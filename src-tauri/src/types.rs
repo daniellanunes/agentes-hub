@@ -162,6 +162,9 @@ pub struct CliSpec {
     /// claude-json | gemini-json | arquivo | texto
     pub formato_saida: String,
     pub args_login: Vec<String>,
+    /// Argumentos para sair da conta (ex.: ["auth", "logout"]).
+    #[serde(default)]
+    pub args_logout: Vec<String>,
     /// Arquivos que indicam login feito (~ = pasta do usuário).
     pub arquivos_credencial: Vec<String>,
     /// Como a tarefa vai pelo stdin: "texto" (padrão) ou "antigravity-json".

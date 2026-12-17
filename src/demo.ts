@@ -122,6 +122,7 @@ export async function invoke<T>(cmd: string, args: Record<string, any> = {}): Pr
       { id: "cursor", nome: "Cursor", descricao: "Cursor agent", versao: "2026.12", adicionado: true, precisaNode: false },
       { id: "qoder", nome: "Qoder CLI", descricao: "Qoder AI coding agent", versao: "1.1.114", adicionado: false, precisaNode: true },
     ],
+    sair_conta: () => { const s = status.find((x) => x.provedor.id === args.provedor)!; s.disponivel = false; s.motivo = "CLI sem login"; },
     login_cli: () => { const s = status.find((x) => x.provedor.id === args.provedor)!; setTimeout(() => { s.disponivel = true; s.motivo = "assinatura"; }, 4000); },
     obter_catalogo: () => structuredClone(catalogo),
     atualizar_modelos_contas: () => structuredClone(catalogo),

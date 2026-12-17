@@ -68,6 +68,13 @@ pub fn verificado(p: &Provedor) -> bool {
     id_registro(p).map_or(false, |id| pasta(id).join("conta-ok").is_file())
 }
 
+/// O Hub para de usar o agente até a pessoa entrar de novo.
+pub fn sair(p: &Provedor) -> Result<(), String> {
+    let id = id_registro(p)?;
+    marcar_verificado(id, false);
+    Ok(())
+}
+
 fn marcar_verificado(id: &str, ok: bool) {
     let f = pasta(id).join("conta-ok");
     if ok {
