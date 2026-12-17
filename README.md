@@ -12,7 +12,7 @@ Ele escolhe a IA mais econômica que dá conta da tarefa, grava os arquivos entr
 
 O Hub é feito em Tauri 2 + Rust, é leve e **não depende de nenhum outro programa**. Cada IA se instala pelo próprio Hub, com o instalador oficial dela.
 
-> Versão atual: **0.0.2**.
+> Versão atual: **0.0.3**.
 
 ---
 
@@ -36,7 +36,7 @@ O Hub é feito em Tauri 2 + Rust, é leve e **não depende de nenhum outro progr
 
 ## 1. Instalação
 
-1. Baixe o instalador **`Agentes-Hub_0.0.2_x64-setup.exe`** na [página de versões (Releases)](https://github.com/daniellanunes/agentes-hub/releases/latest), em *Assets*.
+1. Baixe o instalador **`Agentes-Hub_0.0.3_x64-setup.exe`** na [página de versões (Releases)](https://github.com/daniellanunes/agentes-hub/releases/latest), em *Assets*.
 2. Dê dois cliques e siga os passos. O Windows pode mostrar o aviso "O Windows protegeu o computador", porque o instalador ainda não é assinado. Nesse caso, clique em **Mais informações › Executar assim mesmo**.
 3. Abra o **Agentes Hub** pelo menu Iniciar.
 
@@ -79,35 +79,50 @@ Para usar uma **chave de API**, cole a chave no cartão do provedor, na seção 
 
 O projeto aparece no menu lateral, junto com quanto já gastou no mês. O Hub cria uma pasta `.agentes-hub` dentro do projeto para guardar o time, os relatórios e o histórico.
 
-Botões no topo do projeto:
+Ao abrir o projeto você vê uma **conversa** com o time. No topo ficam dois botões:
 - **Abrir pasta:** abre a pasta do projeto no Explorer.
-- **Definir limite:** coloca um teto de gasto em US$ por mês só para esse projeto.
-- **Remover da lista:** tira o projeto do Hub. A pasta e os arquivos **não** são apagados.
+- **Configurar projeto:** abre as configurações, separadas da conversa:
+  - Time de agentes;
+  - Sobre o projeto;
+  - Histórico;
+  - **Definir limite:** teto de gasto em US$ por mês só para esse projeto;
+  - **Remover da lista:** tira o projeto do Hub. A pasta e os arquivos **não** são apagados.
+
+  O link **Voltar à conversa** leva de volta.
 
 ## 4. Pedir uma tarefa
 
-Abra o projeto, aba **Nova tarefa**:
+A página do projeto funciona como uma conversa:
+- seus pedidos aparecem à direita;
+- as respostas dos agentes aparecem à esquerda.
 
-1. **O que você precisa?** Descreva o pedido em português normal, por exemplo: "Crie a página de contato com formulário e validação".
-2. **Quem faz:**
-   - **Automático:** o Hub escolhe o agente pelas palavras do pedido, sem gastar nada com isso.
-   - Ou clique direto num agente (Front-end, Back-end, Revisor…).
-3. **Com qual IA:**
-   - **Automático:** usa as IAs preferidas do agente, na ordem.
-   - Ou escolha um modelo específico. O seletor mostra cada IA conectada, os modelos dela e o nível de cada um. Os níveis são *Econômico*, *Padrão* e *Premium*; os modelos de conta aparecem como "no plano".
-4. **Esforço:** quanto a IA "pensa" antes de responder.
-   - **Do agente:** usa o esforço configurado no agente.
-   - **Baixo**, **Médio**, **Alto** ou **Máximo**. Mais esforço deixa a resposta melhor, mas mais lenta e com mais consumo do plano.
-   - Funciona com Claude, Gemini e os agentes que oferecem níveis de esforço.
-5. Opcional: **Ver quem vai fazer** mostra, antes de rodar, qual agente e qual IA seriam usados e a estimativa de custo.
-6. Clique em **Executar tarefa**.
+Escreva o pedido na caixa de baixo, em português normal. Por exemplo: "Crie a página de contato com formulário e validação".
+- **Enter** envia.
+- **Shift+Enter** quebra a linha.
 
-Ao terminar, aparecem:
-- a resposta;
+Na linha abaixo da caixa ficam as opções do pedido:
+
+- **Quem faz:**
+  - **Automático:** o Hub escolhe o agente pelas palavras do pedido, sem gastar nada com isso.
+  - Ou escolha um agente (Front-end, Back-end, Revisor…).
+- **IA:**
+  - **Automático:** usa as IAs preferidas do agente, na ordem.
+  - Ou escolha um modelo específico. O seletor mostra cada IA conectada, os modelos dela e o nível de cada um. Os níveis são *Econômico*, *Padrão* e *Premium*; os modelos de conta aparecem como "no plano".
+- **Esforço:** quanto a IA "pensa" antes de responder.
+  - **Do agente:** usa o esforço configurado no agente.
+  - **Baixo**, **Médio**, **Alto** ou **Máximo**: mais esforço deixa a resposta melhor, mas mais lenta e com mais consumo do plano.
+  - Funciona com Claude, Gemini e os agentes que oferecem níveis de esforço.
+- **Anexar:** escolha arquivos do projeto para o agente ler. Ali também ficam duas opções:
+  - enviar a lista de arquivos do projeto;
+  - executar ou não as etapas do Orquestrador.
+- **Ver quem vai fazer:** mostra, antes de enviar, qual agente e qual IA seriam usados e a estimativa de custo.
+
+Enquanto o time trabalha, a resposta mostra o andamento passo a passo. Quando termina, a resposta traz:
+- o resumo do que foi feito;
 - os **arquivos gravados** no projeto (um arquivo que já existia vai antes para o backup);
-- a IA usada, os tokens e o custo.
+- a IA usada, o custo e o tempo.
 
-Pelo botão **Abrir relatório** você vê tudo em detalhe.
+O link **Abrir relatório** mostra tudo em detalhe. Se a IA falhar, aparece só o motivo, sem códigos técnicos.
 
 ### Pedidos grandes: o Orquestrador executa o plano
 
@@ -120,9 +135,9 @@ Quando quem atende é o **Orquestrador** (escolhido por você ou pelo modo Autom
    - o que as etapas anteriores entregaram, já com os arquivos que elas gravaram;
    - os arquivos do projeto citados na etapa.
 
-Enquanto roda, o **Andamento** mostra a etapa atual. O botão **Parar depois desta etapa** interrompe o plano com segurança: a etapa em andamento termina e as seguintes não rodam.
+Enquanto roda, a resposta mostra a etapa atual. O botão **Parar depois desta etapa** interrompe o plano com segurança: a etapa em andamento termina e as seguintes não rodam.
 
-No fim aparece a lista **Etapas do plano**. Para cada etapa ela mostra:
+No fim, as etapas aparecem dentro da resposta do Orquestrador. Para cada etapa a lista mostra:
 - o agente, a IA e o custo;
 - o que foi pedido;
 - os arquivos gravados e o relatório.
@@ -296,6 +311,6 @@ conteúdo completo
 >>>ARQUIVO
 ```
 
-**Limitações da 0.0.2:**
+**Limitações da 0.0.3:**
 - Os argumentos dos programas de cada IA podem mudar entre versões. Eles ficam no catálogo (`%APPDATA%\agentes-hub\catalogo.json`), e o Hub os atualiza sozinho a cada versão.
 - O instalador não é assinado digitalmente.
