@@ -324,7 +324,7 @@ details.avancado { margin-top: 24px; padding-top: 4px; border-top: 1px solid var
 
 /* ---------- Dialog ---------- */
 dialog { width: min(760px, calc(100vw - 48px)); max-height: calc(100vh - 48px); padding: 0; border: 1px solid var(--borda); border-radius: 16px; color: var(--texto); background: var(--superficie); box-shadow: var(--sombra-2); }
-dialog[open] { animation: abre 320ms var(--solta) both; }
+dialog[open] { animation: abre 320ms var(--solta) backwards; } /* "backwards": ao terminar, o diálogo não fica transformado e o seletor (position: fixed) se posiciona pela tela */
 @keyframes abre { from { opacity: 0; transform: translateY(12px) scale(.97); } }
 dialog::backdrop { background: rgb(10 10 14 / .5); backdrop-filter: blur(3px); }
 dialog > header { display: flex; align-items: center; gap: 12px; padding: 18px 24px 14px; border-bottom: 1px solid var(--borda); }
