@@ -486,3 +486,11 @@ dialog > .corpo { padding: 4px 24px 24px; overflow: auto; }
 .etapa-plano p { margin: 8px 0 0; }
 .etapa-pedido { color: var(--texto-2); white-space: pre-wrap; }
 .status.nao-rodou { background: var(--superficie-2); color: var(--texto-3); }
+
+/* Atualizações */
+.linha-versao { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.nova-versao { display: grid; gap: 8px; margin-top: 12px; padding: 14px 16px; border: 1px solid color-mix(in oklab, var(--acento) 45%, var(--borda)); border-radius: 12px; background: color-mix(in oklab, var(--acento) 8%, var(--superficie)); }
+.nova-versao .botoes { margin-top: 4px; }
+.notas-versao { max-height: 260px; overflow: auto; white-space: pre-wrap; }
+.item.aviso-atualizacao { color: var(--acento); font-weight: 600; }
+.item.aviso-atualizacao .valor { color: var(--acento); }

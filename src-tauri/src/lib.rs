@@ -1,4 +1,5 @@
 mod acp;
+mod atualizar;
 mod contas;
 mod entregas;
 mod instalar;
@@ -636,6 +637,21 @@ async fn executar_tarefa(
     tarefa::executar(Some(app), config, cat, pedido).await
 }
 
+/// Procura uma versão nova nas Releases do GitHub.
+#[tauri::command]
+async fn verificar_atualizacao() -> Result<atualizar::Verificacao, String> {
+    atualizar::verificar().await
+}
+
+/// Baixa o instalador da versão nova, abre e fecha o Hub para ele poder substituir os arquivos.
+#[tauri::command]
+async fn instalar_atualizacao(app: tauri::AppHandle, url: String) -> Result<(), String> {
+    atualizar::baixar_e_abrir(&url).await?;
+    tokio::time::sleep(std::time::Duration::from_millis(800)).await;
+    app.exit(0);
+    Ok(())
+}
+
 /// Para o plano do orquestrador depois da etapa em andamento.
 #[tauri::command]
 fn parar_plano() {
@@ -705,6 +721,8 @@ pub fn run() {
             apagar_chave,
             login_cli,
             parar_plano,
+            verificar_atualizacao,
+            instalar_atualizacao,
             sair_conta,
             listar_modelos_provedor,
             obter_catalogo,

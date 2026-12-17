@@ -1,5 +1,6 @@
 import { invoke as invokeTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { getVersion } from "@tauri-apps/api/app";
 import { open as escolherPastaTauri } from "@tauri-apps/plugin-dialog";
 import { openPath as openPathTauri } from "@tauri-apps/plugin-opener";
 
@@ -194,6 +195,7 @@ function renderLateral() {
     ${projetos || '<div class="vazio-lateral">Nenhum projeto ainda.</div>'}
     <button class="item novo ${vista === "novo" ? "ativo" : ""}" data-vista="novo"><span class="nome">${icone("mais")}Novo projeto</span></button>
     <div class="secao">Configurar</div>
+    ${atualizacao?.nova ? `<button class="item aviso-atualizacao" data-vista="ajustes" title="Abrir Ajustes para atualizar"><span class="nome">${icone("mais")}Nova versão ${esc(atualizacao.nova.versao)}</span><span class="valor">atualizar</span></button>` : ""}
     <button class="item ${vista === "ajustes" || vista === "provedores" ? "ativo" : ""}" data-vista="provedores"><span class="nome">${icone("ajustes")}Ajustes</span><span class="valor">${prontas ? `${prontas} IAs` : "conectar IA"}</span></button>
     ${htmlContasTrilho()}
     <div class="limite"><div class="rotulo">Gasto com API em ${esc(nomeMes())}</div>
@@ -368,6 +370,52 @@ function vistaNovo() {
     </div>`;
 }
 
+interface NovaVersao { versao: string; notas: string; pagina: string; instalador: string | null; tamanho: number; publicada: string; }
+interface VerificacaoAtualizacao { atual: string; nova: NovaVersao | null; }
+let atualizacao: VerificacaoAtualizacao | null = null;
+let versaoApp = "";
+let estadoAtualizacao: "" | "verificando" | "baixando" | "erro" = "";
+let erroAtualizacao = "";
+/** Procura versão nova. Silenciosa ao abrir o app; com aviso quando a pessoa clica. */
+async function verificarAtualizacao(silencioso: boolean) {
+  if (estadoAtualizacao === "verificando" || estadoAtualizacao === "baixando") return;
+  estadoAtualizacao = "verificando";
+  if (!silencioso) desenharAtualizacao();
+  try {
+    atualizacao = await invoke<VerificacaoAtualizacao>("verificar_atualizacao");
+    estadoAtualizacao = "";
+    if (!silencioso) aviso(atualizacao.nova ? `Versão ${atualizacao.nova.versao} disponível.` : "Você já está na versão mais recente.", "ok");
+  } catch (e) {
+    estadoAtualizacao = silencioso ? "" : "erro";
+    erroAtualizacao = String(e);
+  }
+  desenharAtualizacao();
+  renderLateral();
+}
+function htmlAtualizacao() {
+  const atual = atualizacao?.atual ?? versaoApp;
+  const n = atualizacao?.nova;
+  const botao = `<button class="sec" data-acao="verificar-atualizacao" ${estadoAtualizacao === "verificando" ? 'disabled class="ocupado"' : ""}>${estadoAtualizacao === "verificando" ? "Verificando…" : "Verificar atualização"}</button>`;
+  let corpo = "";
+  if (n) {
+    const tam = n.tamanho ? ` (${(n.tamanho / 1048576).toFixed(1).replace(".", ",")} MB)` : "";
+    corpo = `<div class="nova-versao"><b>Versão ${esc(n.versao)} disponível</b><span class="pequeno suave">Você está na ${esc(atual)}.</span>
+      ${n.notas ? `<details class="avancado"><summary>O que mudou</summary><pre class="resposta notas-versao">${esc(n.notas)}</pre></details>` : ""}
+      <div class="botoes">${n.instalador ? `<button data-acao="instalar-atualizacao" ${estadoAtualizacao === "baixando" ? "disabled" : ""}>${estadoAtualizacao === "baixando" ? "Baixando…" : `Baixar e instalar${tam}`}</button>` : ""}
+        <button class="sec" data-url="${esc(n.pagina)}">Ver a página da versão</button></div>
+      <p class="pequeno suave">O Hub baixa o instalador oficial da página de versões do GitHub, abre o instalador e fecha. Seus projetos, ajustes e contas continuam.</p></div>`;
+  } else if (estadoAtualizacao === "erro") {
+    corpo = `<div class="avisos">${esc(erroAtualizacao)}</div>`;
+  } else if (atualizacao) {
+    corpo = `<p class="pequeno suave">Você está na versão mais recente.</p>`;
+  }
+  return `<div class="linha-versao"><span>Versão instalada: <b>${esc(atual)}</b></span>${botao}</div>${corpo}`;
+}
+function desenharAtualizacao() {
+  const el = document.getElementById("atualizacao");
+  if (el) el.innerHTML = htmlAtualizacao();
+}
+
 function vistaAjustes() {
   const a = geral.ajustes;
   return `${cabeca("Ajustes", "Aparência, como a IA de cada tarefa é escolhida e quanto pode gastar.")}${abasAjustes()}
@@ -387,6 +435,8 @@ function vistaAjustes() {
       <label class="check"><input type="checkbox" id="aj-obs" ${a.obsidianAtivo ? "checked" : ""}> Anotar cada entrega na nota do projeto</label>
       <label for="aj-obs-pasta">Pasta das notas de projeto</label><input id="aj-obs-pasta" value="${esc(a.obsidianPasta)}" placeholder="…\\Obsidian Vault\\projetos">
       <div class="botoes"><button data-acao="salvar-ajustes">Salvar ajustes</button></div>
+      <h2>Atualizações</h2>
+      <div id="atualizacao">${htmlAtualizacao()}</div>
       <p class="pequeno suave" style="margin-top:16px">Dados do app em <code>${esc(geral.pastaDados)}</code>. As chaves de API ficam no Gerenciador de Credenciais do Windows.</p>
     </div>`;
 }
@@ -1041,6 +1091,20 @@ const acoes: Record<string, (el: HTMLElement) => Promise<void> | void> = {
     plano = await chamar<Plano>("previa_rota", { pedido: pedidoTarefa() });
     $("#t-previa").innerHTML = htmlPlano();
   },
+  "verificar-atualizacao": () => verificarAtualizacao(false),
+  "instalar-atualizacao": async () => {
+    const n = atualizacao?.nova;
+    if (!n?.instalador) return;
+    if (!confirm(`Baixar e instalar a versão ${n.versao}? O Hub fecha para o instalador atualizar. Seus projetos, ajustes e contas continuam.`)) return;
+    estadoAtualizacao = "baixando";
+    desenharAtualizacao();
+    try {
+      await chamar("instalar_atualizacao", { url: n.instalador });
+    } catch {
+      estadoAtualizacao = "";
+      desenharAtualizacao();
+    }
+  },
   "parar-plano": async () => {
     pararPedido = true;
     await chamar("parar_plano");
@@ -1209,11 +1273,17 @@ if (naTauri) {
 }
 
 (async () => {
+  versaoApp = naTauri ? await getVersion().catch(() => "") : "0.0.2";
   await recarregarGeral();
   await carregarIas();
   vista = "painel" as typeof vista;
   carregarConsumo();
   setInterval(carregarConsumo, 5 * 60 * 1000);
+  // Procura versão nova pouco depois de abrir (e a cada 6 h), sem incomodar se não houver.
+  if (naTauri) {
+    setTimeout(() => verificarAtualizacao(true), 4000);
+    setInterval(() => verificarAtualizacao(true), 6 * 60 * 60 * 1000);
+  }
   // Browser preview only: ?vista=provedores, ?vista=projeto:agentes, ?vista=vazio…
   const inicial = naTauri ? null : new URLSearchParams(location.search).get("vista");
   if (inicial?.startsWith("projeto")) {

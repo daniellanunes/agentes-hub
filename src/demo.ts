@@ -123,6 +123,8 @@ export async function invoke<T>(cmd: string, args: Record<string, any> = {}): Pr
       { id: "qoder", nome: "Qoder CLI", descricao: "Qoder AI coding agent", versao: "1.1.114", adicionado: false, precisaNode: true },
     ],
     sair_conta: () => { const s = status.find((x) => x.provedor.id === args.provedor)!; s.disponivel = false; s.motivo = "CLI sem login"; },
+    verificar_atualizacao: () => ({ atual: "0.0.2", nova: { versao: "0.0.3", notas: "## Novidades\n- Exemplo de nota da versão.\n- Outra melhoria.", pagina: "https://github.com/daniellanunes/agentes-hub/releases", instalador: "https://github.com/daniellanunes/agentes-hub/releases/download/v0.0.3/Agentes-Hub_0.0.3_x64-setup.exe", tamanho: 2803817, publicada: "2026-12-18T10:00:00Z" } }),
+    instalar_atualizacao: () => { throw new Error("Prévia no navegador: instale pelo app."); },
     login_cli: () => { const s = status.find((x) => x.provedor.id === args.provedor)!; setTimeout(() => { s.disponivel = true; s.motivo = "assinatura"; }, 4000); },
     obter_catalogo: () => structuredClone(catalogo),
     atualizar_modelos_contas: () => structuredClone(catalogo),

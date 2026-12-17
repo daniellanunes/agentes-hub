@@ -215,6 +215,19 @@ Botões do topo:
 | **Máx. de caracteres de contexto por tarefa** | Quanto texto (contexto e arquivos anexados) pode ir em cada tarefa. Menos texto deixa a tarefa mais barata. |
 | **Obsidian** | Ligado: cada entrega é anotada na nota do projeto, dentro da pasta de notas que você escolher. |
 
+### Atualizações
+
+No fim da tela fica a seção **Atualizações**:
+- mostra a **versão instalada**;
+- o botão **Verificar atualização** consulta a página de versões do GitHub.
+
+Se houver versão nova:
+- aparece o que mudou e o botão **Baixar e instalar**;
+- o Hub baixa o instalador oficial, abre o instalador e fecha;
+- seus projetos, ajustes e contas continuam.
+
+O Hub também procura sozinho, alguns segundos depois de abrir e a cada 6 horas. Quando acha versão nova, aparece **Nova versão X · atualizar** na barra lateral, acima de Ajustes.
+
 Os gastos podem ter limite em três lugares: **global** (aqui), **por projeto** (botão *Definir limite*) e **por agente** (campo *Limite mensal*).
 
 ## 10. Como o Hub economiza
