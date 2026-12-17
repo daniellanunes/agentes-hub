@@ -85,7 +85,8 @@ async fn chamar_anthropic(p: &Provedor, chave: &str, modelo: &str, pedido: &Pedi
     // cache_control no bloco de sistema: tarefas seguidas no mesmo projeto pagam ~10% pela parte repetida.
     let corpo = json!({
         "model": modelo,
-        "max_tokens": pedido.max_saida,
+        // A API da Anthropic exige um teto: sem limite usa um valor alto que os modelos atuais aceitam.
+        "max_tokens": if pedido.max_saida == 0 { 32_000 } else { pedido.max_saida },
         "system": [{ "type": "text", "text": pedido.sistema, "cache_control": { "type": "ephemeral" } }],
         "messages": [{ "role": "user", "content": pedido.usuario }]
     });
@@ -126,10 +127,10 @@ async fn chamar_openai(p: &Provedor, chave: &str, modelo: &str, pedido: &Pedido<
         ]
     });
     // A OpenAI usa max_completion_tokens nos modelos novos; os compatíveis aceitam max_tokens.
-    if p.id == "openai" {
-        corpo["max_completion_tokens"] = json!(pedido.max_saida);
-    } else {
-        corpo["max_tokens"] = json!(pedido.max_saida);
+    // 0 = sem limite: não manda o campo e o modelo usa o máximo dele.
+    if pedido.max_saida > 0 {
+        let campo = if p.id == "openai" { "max_completion_tokens" } else { "max_tokens" };
+        corpo[campo] = json!(pedido.max_saida);
     }
     if p.id == "openrouter" {
         corpo["usage"] = json!({ "include": true });
@@ -160,11 +161,13 @@ async fn chamar_openai(p: &Provedor, chave: &str, modelo: &str, pedido: &Pedido<
 }
 
 async fn chamar_gemini(p: &Provedor, chave: &str, modelo: &str, pedido: &Pedido<'_>) -> Result<Resposta, String> {
-    let corpo = json!({
+    let mut corpo = json!({
         "systemInstruction": { "parts": [{ "text": pedido.sistema }] },
-        "contents": [{ "role": "user", "parts": [{ "text": pedido.usuario }] }],
-        "generationConfig": { "maxOutputTokens": pedido.max_saida }
+        "contents": [{ "role": "user", "parts": [{ "text": pedido.usuario }] }]
     });
+    if pedido.max_saida > 0 {
+        corpo["generationConfig"] = json!({ "maxOutputTokens": pedido.max_saida });
+    }
     let resp = cliente()?
         .post(format!("{}/models/{}:generateContent", p.url_base.trim_end_matches('/'), modelo))
         .header("x-goog-api-key", chave)

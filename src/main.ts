@@ -758,7 +758,7 @@ function editarAgente(a: Agente | null) {
     <label for="e-prompt">Instruções do agente</label><textarea id="e-prompt" style="min-height:140px">${esc(ag.promptSistema)}</textarea>
     <div class="linha"><div><label for="e-nivel">Nível de modelo</label><select id="e-nivel">${(Object.keys(NIVEIS) as Nivel[]).map((n) => `<option value="${n}" ${ag.nivel === n ? "selected" : ""}>${NIVEIS[n]}</option>`).join("")}</select></div>
       <div><label for="e-esforco">Esforço</label><select id="e-esforco">${[["", "Padrão da IA"], ["low", "Baixo"], ["medium", "Médio"], ["high", "Alto"], ["xhigh", "Muito alto"], ["max", "Máximo"]].map(([v, n]) => `<option value="${v}" ${(ag.esforco ?? "") === v ? "selected" : ""}>${n}</option>`).join("")}</select></div>
-      <div><label for="e-max">Máx. tokens de resposta</label><input id="e-max" type="number" min="256" step="256" value="${ag.maxTokensSaida}"></div>
+      <div><label for="e-max" title="Só vale para IAs por chave de API. Contas (Claude, Gemini, ChatGPT…) usam o limite do próprio plano.">Máx. tokens de resposta</label><input id="e-max" type="number" min="0" step="256" placeholder="sem limite" value="${ag.maxTokensSaida || ""}" title="Deixe vazio para sem limite. Só vale para IAs por chave de API."></div>
       <div><label for="e-orc">Limite mensal (US$)</label><input id="e-orc" type="number" min="0" step="0.5" value="${ag.orcamentoMensalUsd ?? ""}" placeholder="sem limite"></div></div>
     <label>IAs preferidas, em ordem (a primeira que estiver pronta atende)</label>
     <input type="hidden" id="e-modelos" value="${esc(ag.modelosPreferidos.join("\n"))}">
@@ -779,7 +779,8 @@ function editarAgente(a: Agente | null) {
     const novo: Agente = {
       ...ag,
       nome: v("e-nome"), papel: v("e-papel"), descricao: v("e-desc"), promptSistema: v("e-prompt"), nivel: v("e-nivel") as Nivel,
-      maxTokensSaida: Math.max(256, Number(v("e-max")) || 4096),
+      // Vazio ou 0 = sem limite.
+      maxTokensSaida: Number(v("e-max")) > 0 ? Math.max(256, Number(v("e-max"))) : 0,
       esforco: v("e-esforco") || null,
       orcamentoMensalUsd: v("e-orc") ? Number(v("e-orc")) : null,
       modelosPreferidos: v("e-modelos").split("\n").map((s) => s.trim()).filter(Boolean),

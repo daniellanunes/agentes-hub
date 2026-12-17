@@ -191,7 +191,9 @@ pub fn planejar(
         if p.local && nivel != Nivel::Economico && preferido.is_none() {
             continue;
         }
-        let est = estimar(m, tokens_entrada, agente.max_tokens_saida as u64 / 2);
+        // Sem limite (0): estima como uma resposta longa.
+        let teto = if agente.max_tokens_saida == 0 { 16_000 } else { agente.max_tokens_saida };
+        let est = estimar(m, tokens_entrada, teto as u64 / 2);
         if est > 0.0 && est > saldo {
             sem_saldo += 1;
             continue;
